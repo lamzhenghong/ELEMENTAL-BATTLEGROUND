@@ -6,6 +6,19 @@ export const LOCAL_GAME_SAVE_KEY = 'aetheria_rpg_save_v3';
 export const LOCAL_PULL_HISTORY_KEY = 'aetheria_pull_history';
 export const CLOUD_LOCAL_METADATA_KEY = 'aetheria_cloud_meta_v1';
 export const CLOUD_DEVICE_ID_KEY = 'aetheria_cloud_device_v1';
+export const PROGRESS_TRANSACTION_KEY = 'aetheria_progress_transaction_v1';
+
+// Two accounts can have byte-identical game data, so the progress keys alone
+// cannot notify a tab that its active device save has changed owners.
+export function isCloudOwnerChange({ key, oldValue, newValue }: Pick<StorageEvent, 'key' | 'oldValue' | 'newValue'>) {
+  if (key !== CLOUD_LOCAL_METADATA_KEY || oldValue === newValue) return false;
+  if (!oldValue || !newValue) return true;
+  try {
+    return JSON.parse(oldValue).userId !== JSON.parse(newValue).userId;
+  } catch {
+    return true;
+  }
+}
 
 const makeDeviceId = () => {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
@@ -28,15 +41,23 @@ export const hasLocalGameSave = (storage: Storage) => {
   return value !== null && value !== 'null';
 };
 
+// Synchronization must distinguish a missing key from a denied read or damaged JSON.
+export const readLocalCloudBundleStrict = <TSave>(storage: Storage): CloudSaveBundle<TSave> | null => {
+  if (storage.getItem(PROGRESS_TRANSACTION_KEY) !== null) throw new Error('Device save recovery required.');
+  const saveJson = storage.getItem(LOCAL_GAME_SAVE_KEY);
+  if (saveJson === null) return null;
+  const pullHistoryJson = storage.getItem(LOCAL_PULL_HISTORY_KEY);
+  const bundle = {
+    saveState: JSON.parse(saveJson),
+    pullHistory: pullHistoryJson === null ? [] : JSON.parse(pullHistoryJson)
+  };
+  if (!isCloudSaveBundle(bundle)) throw new Error('Invalid device save.');
+  return bundle as CloudSaveBundle<TSave>;
+};
+
 export const readLocalCloudBundle = <TSave>(storage: Storage): CloudSaveBundle<TSave> | null => {
   try {
-    const saveJson = storage.getItem(LOCAL_GAME_SAVE_KEY);
-    if (!saveJson) return null;
-    const saveState = JSON.parse(saveJson);
-    const pullHistoryJson = storage.getItem(LOCAL_PULL_HISTORY_KEY);
-    const pullHistory = pullHistoryJson ? JSON.parse(pullHistoryJson) : [];
-    const bundle = { saveState, pullHistory };
-    return isCloudSaveBundle(bundle) ? bundle as CloudSaveBundle<TSave> : null;
+    return readLocalCloudBundleStrict<TSave>(storage);
   } catch {
     return null;
   }
@@ -47,7 +68,7 @@ export const writeLocalCloudBundle = <TSave>(storage: Storage, bundle: CloudSave
   writeTrackedLocalJson(storage, LOCAL_PULL_HISTORY_KEY, bundle.pullHistory.slice(0, 100));
 };
 
-const isCloudLocalMetadata = (value: unknown): value is CloudLocalMetadata => {
+export const isCloudLocalMetadata = (value: unknown): value is CloudLocalMetadata => {
   if (!value || typeof value !== 'object') return false;
   const metadata = value as Partial<CloudLocalMetadata>;
   return typeof metadata.userId === 'string'
@@ -58,12 +79,18 @@ const isCloudLocalMetadata = (value: unknown): value is CloudLocalMetadata => {
     && typeof metadata.lastSyncedFingerprint === 'string';
 };
 
+export const readCloudLocalMetadataStrict = (storage: Storage): CloudLocalMetadata | null => {
+  if (storage.getItem(PROGRESS_TRANSACTION_KEY) !== null) throw new Error('Device save recovery required.');
+  const value = storage.getItem(CLOUD_LOCAL_METADATA_KEY);
+  if (value === null) return null;
+  const parsed = JSON.parse(value);
+  if (!isCloudLocalMetadata(parsed)) throw new Error('Invalid device sync metadata.');
+  return parsed;
+};
+
 export const readCloudLocalMetadata = (storage: Storage): CloudLocalMetadata | null => {
   try {
-    const value = storage.getItem(CLOUD_LOCAL_METADATA_KEY);
-    if (!value) return null;
-    const parsed = JSON.parse(value);
-    return isCloudLocalMetadata(parsed) ? parsed : null;
+    return readCloudLocalMetadataStrict(storage);
   } catch {
     return null;
   }

@@ -1,10 +1,12 @@
 import { INITIAL_50_QUESTS } from '../data/quests';
+import { checkQuestProgress, restoreQuestProgress } from '../utils/questProgress';
 import { createDefaultStoryProgress, normalizeStoryProgress } from '../data/story/progress';
 import type { SaveState } from '../types';
 import { normalizeUniqueEquippedWeapons } from '../utils/equipmentRules';
 import { normalizeArtifactEquipment } from '../utils/artifactEquipment';
 import { normalizeUiTheme } from '../utils/uiThemes';
 import { normalizeTeamBuilds } from '../utils/teamBuilds';
+import { normalizeRogueRun } from '../utils/rogueRun';
 
 export const INITIAL_SAVE_STATE: SaveState = {
   savedTeamBuilds: [],
@@ -95,63 +97,47 @@ export const INITIAL_SAVE_STATE: SaveState = {
 export const createInitialSaveState = (): SaveState =>
   JSON.parse(JSON.stringify(INITIAL_SAVE_STATE)) as SaveState;
 
+// A zero on one banner is a real reset, not evidence of a pre-banner save.
+const legacyCharacterPity = (pity = 0) => ({ char_banner_1: pity, char_banner_2: pity });
+
 export const normalizeLoadedSaveState = (parsed: Partial<SaveState>): SaveState => {
   const defaultState = createInitialSaveState();
   const merged: SaveState = {
     ...defaultState,
     ...parsed,
     savedTeamBuilds: normalizeTeamBuilds(parsed.savedTeamBuilds),
-    bannerPity5Star: { ...defaultState.bannerPity5Star, ...(parsed.bannerPity5Star || {}) },
-    bannerPity4Star: { ...defaultState.bannerPity4Star, ...(parsed.bannerPity4Star || {}) },
+    bannerPity5Star: { ...defaultState.bannerPity5Star, ...(parsed.bannerPity5Star ?? legacyCharacterPity(parsed.gachaPity5Star)) },
+    bannerPity4Star: { ...defaultState.bannerPity4Star, ...(parsed.bannerPity4Star ?? legacyCharacterPity(parsed.gachaPity4Star)) },
     bannerGuaranteed5Star: { ...defaultState.bannerGuaranteed5Star, ...(parsed.bannerGuaranteed5Star || {}) },
     stats: { ...defaultState.stats, ...(parsed.stats || {}) },
     characterLevels: { ...defaultState.characterLevels, ...(parsed.characterLevels || {}) },
     characterPortraits: { ...defaultState.characterPortraits, ...(parsed.characterPortraits || {}) },
     characterHp: { ...defaultState.characterHp, ...(parsed.characterHp || {}) },
-    characterEquippedWeapon: { ...defaultState.characterEquippedWeapon, ...(parsed.characterEquippedWeapon || {}) },
+    characterEquippedWeapon: parsed.characterEquippedWeapon ?? defaultState.characterEquippedWeapon,
+    inventoryItems: [...(parsed.inventoryItems ?? [])],
     inventoryArtifacts: parsed.inventoryArtifacts || [],
     characterEquippedArtifacts: parsed.characterEquippedArtifacts || {},
     storyProgress: normalizeStoryProgress(parsed.storyProgress),
   };
 
-  merged.inventoryItems = (merged.inventoryItems || []).map(item => {
-    if (item.type === 'char_xp' || item.id === 'wit_exp') return { ...item, rarity: 3 };
-    if (item.type === 'ascension' || item.id === 'ore_exp') return { ...item, rarity: 4 };
-    return item;
-  });
-
-  if (!merged.bannerPity5Star?.char_banner_1 && merged.gachaPity5Star) {
-    merged.bannerPity5Star = {
-      char_banner_1: merged.gachaPity5Star,
-      char_banner_2: merged.gachaPity5Star,
-      weapon_banner_1: 0,
-      weapon_banner_2: 0,
-    };
-  }
-  if (!merged.bannerPity4Star?.char_banner_1 && merged.gachaPity4Star) {
-    merged.bannerPity4Star = {
-      char_banner_1: merged.gachaPity4Star,
-      char_banner_2: merged.gachaPity4Star,
-      weapon_banner_1: 0,
-      weapon_banner_2: 0,
-    };
+  // Shops address stacks by ID, upgrades by type. Repair either legacy key
+  // without reissuing the starter supplies when a stack is absent.
+  for (const template of defaultState.inventoryItems) {
+    let index = merged.inventoryItems.findIndex(item => item.id === template.id);
+    if (index < 0) index = merged.inventoryItems.findIndex(item => item.type === template.type);
+    if (index < 0) {
+      merged.inventoryItems.push({ ...template, count: 0 });
+    } else {
+      const item = merged.inventoryItems[index];
+      merged.inventoryItems[index] = {
+        ...template, ...item, id: template.id, type: template.type, rarity: template.rarity, count: item.count ?? 0,
+      };
+    }
   }
 
-  if (!merged.activeQuests || merged.activeQuests.length < 30) {
-    const completedIds = merged.completedQuestIds || [];
-    merged.activeQuests = INITIAL_50_QUESTS.filter(quest => !completedIds.includes(quest.id));
-  } else {
-    merged.activeQuests = merged.activeQuests.map(quest => {
-      const template = INITIAL_50_QUESTS.find(candidate => candidate.id === quest.id);
-      return template
-        ? {
-            ...template,
-            currentValue: quest.currentValue ?? 0,
-            completed: quest.completed ?? false,
-          }
-        : quest;
-    });
-  }
+  merged.completedQuestIds ??= [];
+  merged.activeQuests = restoreQuestProgress(merged, parsed);
+  merged.activeQuests = checkQuestProgress(merged, 'mora_hoard', merged.mora).activeQuests;
 
   merged.loginRewardClaimedDays = merged.loginRewardClaimedDays || [];
   const validSkins = ['Default', 'Ice', 'Void', 'Celestial'];
@@ -184,6 +170,7 @@ export const normalizeLoadedSaveState = (parsed: Partial<SaveState>): SaveState 
   merged.lastLoginDateStr ??= '';
   merged.stats.longestLoginStreak ??= 1;
   merged.stats.currentLoginStreak ??= 1;
+  if (merged.rogueRun !== undefined) merged.rogueRun = normalizeRogueRun(merged, merged.rogueRun);
   return merged;
 };
 

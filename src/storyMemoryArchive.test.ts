@@ -76,7 +76,8 @@ assert.match(archiveSource, /grid-cols-1/, 'Archive entries must stack on narrow
 assert.match(archiveSource, /md:grid-cols-2/, 'Archive entries must use two columns when space allows.');
 assert.match(archiveSource, /Campaign Memories/);
 assert.match(archiveSource, /Character Memories/);
-assert.match(appSource, /mergeUnlockedStoryMemories\(nextUnlockedLoreEntries, stageId\)/);
+assert.match(appSource, /settleStoryVictory\(prev, stageId, isHardMode, choiceSelections, result\)/);
+assert.match(readSource('utils/storySettlement.ts'), /mergeUnlockedStoryMemories\(progress\.unlockedLoreEntries, stageId\)/);
 assert.match(gddSource, /ALL_STORY_MEMORIES/, 'The GDD chronicle view must use the shared memory source.');
 assert.doesNotMatch(gddSource, /unlockedLoreEntries\.includes\('chapter-1-clear'\)/);
 

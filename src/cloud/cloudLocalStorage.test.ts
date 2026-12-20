@@ -6,6 +6,7 @@ import {
   clearCloudLocalMetadata,
   getOrCreateCloudDeviceId,
   hasLocalGameSave,
+  isCloudOwnerChange,
   readCloudLocalMetadata,
   readLocalCloudBundle,
   writeCloudLocalMetadata,
@@ -60,6 +61,14 @@ writeCloudLocalMetadata(storage, metadata);
 clearCloudLocalMetadata(storage);
 assert.equal(readCloudLocalMetadata(storage), null);
 assert.equal(storage.getItem(CLOUD_DEVICE_ID_KEY), firstDeviceId, 'sign-out must retain the stable device id');
+
+const original = JSON.stringify(metadata);
+const changedOwner = JSON.stringify({ ...metadata, userId: 'user-2' });
+const newRevision = JSON.stringify({ ...metadata, revision: 9 });
+assert.equal(isCloudOwnerChange({ key: CLOUD_LOCAL_METADATA_KEY, oldValue: original, newValue: changedOwner }), true);
+assert.equal(isCloudOwnerChange({ key: CLOUD_LOCAL_METADATA_KEY, oldValue: original, newValue: newRevision }), false);
+assert.equal(isCloudOwnerChange({ key: CLOUD_LOCAL_METADATA_KEY, oldValue: original, newValue: null }), true);
+assert.equal(isCloudOwnerChange({ key: LOCAL_GAME_SAVE_KEY, oldValue: original, newValue: changedOwner }), false);
 
 storage.setItem(LOCAL_GAME_SAVE_KEY, 'null');
 assert.equal(readLocalCloudBundle(storage), null);

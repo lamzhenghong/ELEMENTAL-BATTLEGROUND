@@ -10,12 +10,17 @@ import { t, LanguageType } from './utils/i18n';
 import { PLAYABLE_CHARACTERS } from './data/characters';
 import { ARTIFACT_SETS } from './data/artifacts';
 import { GDD_DATA } from './data/world';
-import { INITIAL_50_QUESTS } from './data/quests';
+import { checkQuestProgress, syncWeaponQuests } from './utils/questProgress';
+import { applyQuestClaims } from './utils/questRewards';
+import { recordGrantEarnings } from './utils/economyGrants';
+import { refreshShopForHour, startShopRefresh } from './utils/shopRotation';
 import { WEAPONS_DATABASE } from './data/weapons';
 import LoginRewardModal from './components/LoginRewardModal';
 import ElementalReactionsModal from './components/ElementalReactionsModal';
 import SquadronQuestLedger from './components/SquadronQuestLedger';
 import GameHome from './components/GameHome';
+import { getCampaignResume } from './utils/campaignResume';
+import { isAppleTouchDevice, isTouchGameDevice } from './utils/mobileDevice';
 import MainMenu from './components/MainMenu';
 import MainMenuCreditsModal from './components/MainMenuCreditsModal';
 import MainMenuLeaveModal from './components/MainMenuLeaveModal';
@@ -33,6 +38,12 @@ import SaveStatusIndicator from './components/ui/SaveStatusIndicator';
 import SlidingTabMarker from './components/ui/SlidingTabMarker';
 import MenuSurface from './components/ui/MenuSurface';
 import { writeTrackedLocalJson } from './save/localSaveFeedback';
+import {
+  getProgressStorage, getSaveProblem, preferences, readDeviceSave, readVolume,
+  reportSaveProblem, subscribeSaveProblem, watchOtherTabs, writeDeviceProgress,
+} from './save/browserStorage';
+import { LOCAL_GAME_SAVE_KEY } from './cloud/cloudLocalStorage';
+import DeviceSaveNotice from './components/ui/DeviceSaveNotice';
 import { isMenuClickTarget } from './utils/menuPresentation';
 import { 
   Shield, Sparkles, Coins, HelpCircle, History, RefreshCw, Star, 
@@ -41,23 +52,22 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { AetheriaAudioEngine } from './utils/audio';
-import { getArtifactFusionRule, isSameArtifactPart } from './utils/artifactFusion';
+import { getArtifactFusionRule, getSavedBuildArtifactIds, isAvailableFusionMaterial, isSameArtifactPart } from './utils/artifactFusion';
 import { normalizeArtifactEquipment, unequipAllArtifactsForCharacter } from './utils/artifactEquipment';
 import { UI_THEME_UNLOCK_LEVEL, getUiTheme, isUiThemeUnlocked, normalizeUiTheme } from './utils/uiThemes';
 import { getStandardFiveStarCharacters } from './utils/limitedBanners';
 import { SPECIAL_ULTIMATE_UNLOCK_LEVEL } from './utils/specialUltimates';
-import { assignUniqueWeaponOwner, normalizeUniqueEquippedWeapons } from './utils/equipmentRules';
+import { assignUniqueWeaponOwner, equipAvailableStarter, normalizeUniqueEquippedWeapons } from './utils/equipmentRules';
 import { getActivePartyResonances } from './utils/partyResonance';
 import { unlockNextPortraitTier } from './utils/portraitEffects';
 import mainMenuVideo from '../assets/main_menu_bg.mp4';
 import gameLogoImg from '../assets/game_logo_256.png';
 import StoryCutscene from './components/StoryCutscene';
-import { getStageSpec, getStageDialogue, getCharacterStoryScript, getStoryScene } from './data/storyStages';
+import { getStageDialogue, getCharacterStoryScript, getStoryScene } from './data/storyStages';
 import { personalizeCampaignScene } from './utils/storyDialoguePersonalization';
 import type { StoryChoiceSelections, StoryScene } from './data/story';
-import { mergeUnlockedStoryMemories } from './data/story/memories';
+import { campaignBlocker, getStoryPayout, settleStoryVictory, storyRecordKey } from './utils/storySettlement';
 import { normalizeStoryProgress } from './data/story/progress';
-import { getImprovedClearTime } from './utils/combatSessionPresentation';
 import AetherCoreTransition from './components/AetherCoreTransition';
 import RewardRevealLayer from './components/RewardRevealLayer';
 import {
@@ -90,6 +100,46 @@ const InventoryManager = React.lazy(() => import('./components/InventoryManager'
 const RogueDungeon = React.lazy(() => import('./components/RogueDungeon'));
 const StoryMode = React.lazy(() => import('./components/StoryMode'));
 
+// Keep frame samples local: updating App here also re-renders the entire active menu.
+function MenuFrameRate({ pillClass }: { pillClass: string }) {
+  const [fps, setFps] = useState(0);
+  useEffect(() => {
+    const visible = window.matchMedia('(min-width: 1221px)');
+    let frame = 0;
+    let start = 0;
+    let count = 0;
+    const tick = (now: number) => {
+      count++;
+      if (now - start >= 1000) {
+        setFps(Math.round(count * 1000 / (now - start)));
+        start = now;
+        count = 0;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    const sync = () => {
+      cancelAnimationFrame(frame);
+      if (!visible.matches || document.hidden) return;
+      start = performance.now();
+      count = 0;
+      frame = requestAnimationFrame(tick);
+    };
+    sync();
+    visible.addEventListener?.('change', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      cancelAnimationFrame(frame);
+      visible.removeEventListener?.('change', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, []);
+  return (
+    <span className={`game-header__fps flex shrink-0 items-center gap-1.5 rounded border px-2 py-1.5 font-mono text-[10px] font-black ${pillClass}`}>
+      <span className="size-1.5 rounded-full bg-current" /> FPS: {fps || '...'}
+    </span>
+  );
+}
+
 const ScreenLoadingFallback = () => (
   <div className="flex min-h-[240px] w-full items-center justify-center rounded-xl border border-white/10 bg-slate-950/70">
     <div className="flex items-center gap-3 font-mono text-[10px] font-black uppercase tracking-[0.24em] text-indigo-300">
@@ -99,7 +149,7 @@ const ScreenLoadingFallback = () => (
   </div>
 );
 
-const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+const isMobile = isTouchGameDevice(navigator)
   || new URLSearchParams(window.location.search).has('mobileGate');
 
 type LockableScreenOrientation = {
@@ -181,7 +231,8 @@ interface PendingRewardTransaction {
 }
 
 export default function App() {
-  const [saveState, setSaveState] = useState<SaveState>(createInitialSaveState());
+  const [saveState, setSaveState] = useState<SaveState>(createInitialSaveState);
+  const saveProblem = React.useSyncExternalStore(subscribeSaveProblem, getSaveProblem);
   const [localSaveReady, setLocalSaveReady] = useState(false);
   const [localSaveExistedAtLaunch, setLocalSaveExistedAtLaunch] = useState(false);
   const [enteredSimulationThisSession, setEnteredSimulationThisSession] = useState(false);
@@ -199,7 +250,7 @@ export default function App() {
     }
 
     // For iOS Safari (which doesn't support beforeinstallprompt)
-    const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const isIos = isAppleTouchDevice(navigator);
     if (isIos) {
       setShowInstallBtn(true);
     }
@@ -227,7 +278,7 @@ export default function App() {
 
   const handleInstallClick = async () => {
     AetheriaAudioEngine.playClick();
-    const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const isIos = isAppleTouchDevice(navigator);
     if (isIos) {
       setShowIosInstructions(true);
       return;
@@ -248,13 +299,10 @@ export default function App() {
     await AetheriaAudioEngine.resume();
     AetheriaAudioEngine.playClick();
 
-    const enteredFullscreen = await requestMobileGateFullscreen();
-    setMobileFullscreenActivated(enteredFullscreen);
-
-    if (!enteredFullscreen) {
-      setMobileFullscreenGateMessage('Fullscreen was blocked. Tap the button again to continue.');
-      return;
-    }
+    // Some mobile browsers prohibit fullscreen outside an installed app.
+    // Landscape is still required, but a rejected request must not lock out play.
+    await requestMobileGateFullscreen();
+    setMobileFullscreenActivated(true);
 
     const enteredLandscape = await requestMobileLandscape();
     if (enteredLandscape) {
@@ -274,6 +322,7 @@ export default function App() {
   }, []);
   // Default to Main Menu as requested: 'menu'
   const [activeScreen, setActiveScreen] = useState<AppScreen>('menu');
+  const [homeShortcut, setHomeShortcut] = useState<'stage' | 'rewards' | null>(null);
   const activeScreenRef = useRef<AppScreen>('menu');
   const [aetherTransition, dispatchAetherTransition] = useReducer(reduceAetherTransition, 'menu', createIdleTransition);
   const [rewardRevealQueue, setRewardRevealQueue] = useState<RewardRevealEvent[]>([]);
@@ -427,6 +476,7 @@ export default function App() {
     if (destination === activeScreenRef.current) return;
 
     runWithTransition(destination, () => {
+      setHomeShortcut(null);
       options.onCovered?.();
       activeScreenRef.current = destination;
       setActiveScreen(destination);
@@ -443,13 +493,13 @@ export default function App() {
       return;
     }
 
-    setIsFirstLoad(true);
+    if (!isFirstLoad) return;
     setLoadProgress(0);
     const start = Date.now();
-    const duration = 1800;
+    const duration = prefersReducedMotion ? 0 : 650;
     const interval = setInterval(() => {
       const elapsed = Date.now() - start;
-      const progress = Math.min(100, Math.floor((elapsed / duration) * 100));
+      const progress = duration === 0 ? 100 : Math.min(100, Math.floor((elapsed / duration) * 100));
       setLoadProgress(progress);
       if (progress >= 100) {
         clearInterval(interval);
@@ -466,13 +516,16 @@ export default function App() {
     choiceSelections: StoryChoiceSelections;
     charId?: string;
     act?: number;
+    lastBest?: number;
+    payout?: ReturnType<typeof getStoryPayout>;
   }>({ stageId: '1-1', isHardMode: false, isCharStory: false, choiceSelections: {} });
   const storyBattleOutcomeHandledRef = useRef(false);
+  const storyVictorySavedRef = useRef(false);
   const [activeCutsceneScene, setActiveCutsceneScene] = useState<StoryScene | null>(null);
   const [pullHistory, setPullHistory] = useState<{ name: string; rarity: number; time: string }[]>([]);
   
-  const [bgmVolume, setBgmVolume] = useState<number>(100);
-  const [sfxVolume, setSfxVolume] = useState<number>(100);
+  const [bgmVolume, setBgmVolume] = useState(() => readVolume(preferences, 'aetheria_bgm_volume'));
+  const [sfxVolume, setSfxVolume] = useState(() => readVolume(preferences, 'aetheria_sfx_volume'));
 
   const [devCheatsEnabled, setDevCheatsEnabled] = useState<boolean>(false);
 
@@ -551,74 +604,75 @@ export default function App() {
   }, [saveState.partyIds, saveState.characterEquippedArtifacts, saveState.inventoryArtifacts]);
 
   const [language, setLanguage] = useState<LanguageType>(() => {
-    return (localStorage.getItem('rpg_language') as LanguageType) || 'en';
+    const locale = preferences.getItem('rpg_language');
+    return locale === 'zh' || locale === 'jp' || locale === 'ko' ? locale : 'en';
   });
   const [fpsLimit, setFpsLimit] = useState<'60' | 'none'>(() => {
-    return (localStorage.getItem('rpg_fps_limit') as '60' | 'none') || '60';
+    return preferences.getItem('rpg_fps_limit') === 'none' ? 'none' : '60';
   });
   const [screenShakeEnabled, setScreenShakeEnabled] = useState<boolean>(() => {
-    const saved = localStorage.getItem('aetheria_pref_screen_shake');
+    const saved = preferences.getItem('aetheria_pref_screen_shake');
     return saved !== null ? saved === 'true' : true;
   });
   const [motionIntensity, setMotionIntensity] = useState<number>(() => {
-    const saved = localStorage.getItem('aetheria_pref_motion_intensity');
+    const saved = preferences.getItem('aetheria_pref_motion_intensity');
     const parsed = saved === null ? 70 : Number.parseInt(saved, 10);
     return Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 70;
   });
   const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(() => {
-    return localStorage.getItem('aetheria_pref_haptics') !== 'false';
+    return preferences.getItem('aetheria_pref_haptics') !== 'false';
   });
   const [combatSpeed, setCombatSpeed] = useState<number>(() => {
-    const saved = localStorage.getItem('aetheria_pref_combat_speed');
-    return saved !== null ? parseFloat(saved) : 1.0;
+    const saved = preferences.getItem('aetheria_pref_combat_speed');
+    const speed = Number(saved);
+    return [1, 1.5, 2].includes(speed) ? speed : 1;
   });
 
   useEffect(() => {
-    localStorage.setItem('aetheria_pref_screen_shake', screenShakeEnabled.toString());
+    preferences.setItem('aetheria_pref_screen_shake', screenShakeEnabled.toString());
   }, [screenShakeEnabled]);
 
   useEffect(() => {
-    localStorage.setItem('aetheria_pref_motion_intensity', motionIntensity.toString());
+    preferences.setItem('aetheria_pref_motion_intensity', motionIntensity.toString());
   }, [motionIntensity]);
 
   useEffect(() => {
-    localStorage.setItem('aetheria_pref_haptics', hapticsEnabled.toString());
+    preferences.setItem('aetheria_pref_haptics', hapticsEnabled.toString());
   }, [hapticsEnabled]);
 
   useEffect(() => {
-    localStorage.setItem('aetheria_pref_combat_speed', combatSpeed.toString());
+    preferences.setItem('aetheria_pref_combat_speed', combatSpeed.toString());
   }, [combatSpeed]);
 
   // Sync settings to disk
   useEffect(() => {
-    localStorage.setItem('aetheria_bgm_volume', bgmVolume.toString());
+    AetheriaAudioEngine.setBgmVolume(bgmVolume / 100);
+    preferences.setItem('aetheria_bgm_volume', bgmVolume.toString());
   }, [bgmVolume]);
 
   useEffect(() => {
-    localStorage.setItem('aetheria_sfx_volume', sfxVolume.toString());
+    AetheriaAudioEngine.setSfxVolume(sfxVolume / 100);
+    preferences.setItem('aetheria_sfx_volume', sfxVolume.toString());
   }, [sfxVolume]);
 
-  // Synchronize dynamic BGM loops on screen transitions
-  useEffect(() => {
-    AetheriaAudioEngine.changeBgmForScreen(activeScreen);
-  }, [activeScreen]);
-
-  // Custom HUD modals and shut downs
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showMobileControlEditor, setShowMobileControlEditor] = useState(false);
   const [mobileControlLayout, setMobileControlLayout] = useState<MobileControlLayout>(() => (
-    loadMobileControlLayout(window.localStorage)
+    loadMobileControlLayout(preferences)
   ));
   const [showPlayerStatsOverlay, setShowPlayerStatsOverlay] = useState(false);
   const [showCreditsModal, setShowCreditsModal] = useState(false);
   const [showLeaveModal, setShowLeaveModal] = useState(false);
   const [showLoginRewardsModal, setShowLoginRewardsModal] = useState(false);
   const [showReactionsModal, setShowReactionsModal] = useState(false);
-  const [activeQuestTab, setActiveQuestTab] = useState<'daily' | 'weekly' | 'normal'>('daily');
   const [isTerminated, setIsTerminated] = useState(false);
-  const [muteSfx, setMuteSfx] = useState(false);
+  useEffect(() => {
+    if (isTerminated) AetheriaAudioEngine.setBgmContext(null);
+    else AetheriaAudioEngine.changeBgmForScreen(activeScreen);
+  }, [activeScreen, isTerminated]);
+  const muteSfx = React.useSyncExternalStore(AetheriaAudioEngine.subscribe, () => AetheriaAudioEngine.getMuteState());
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [menuBgmEnabled, setMenuBgmEnabled] = useState(true);
+  const menuBgmEnabled = React.useSyncExternalStore(AetheriaAudioEngine.subscribe, () => AetheriaAudioEngine.getMusicState());
 
   const isDungeonLocked = !devCheatsEnabled && (saveState.playerLevel || 1) < 10;
   const isWishLocked = !devCheatsEnabled && (saveState.playerLevel || 1) < 5;
@@ -643,9 +697,6 @@ export default function App() {
     return () => document.removeEventListener('fullscreenchange', handler);
   }, []);
 
-  // FPS and latency fluctuator arrays
-  const [fps, setFps] = useState(60);
-  const [latency, setLatency] = useState(24);
 
   // Modular In Game Alert System
   const [customNotification, setCustomNotification] = useState<{
@@ -654,12 +705,12 @@ export default function App() {
     type: 'success' | 'error' | 'info';
   } | null>(null);
 
+  const notificationTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(notificationTimer.current), []);
   const showInGameAlert = useCallback((message: string, actionSolution?: string, type: 'success' | 'error' | 'info' = 'info') => {
+    window.clearTimeout(notificationTimer.current);
     setCustomNotification({ message, actionSolution, type });
-    // Auto clear after 4 seconds
-    setTimeout(() => {
-      setCustomNotification(null);
-    }, 5000);
+    notificationTimer.current = window.setTimeout(() => setCustomNotification(null), type === 'error' ? 5000 : 3400);
   }, []);
 
   const flushAcceptedRewardTransactions = useCallback((committedSaveState: SaveState) => {
@@ -706,200 +757,135 @@ export default function App() {
     flushAcceptedRewardTransactions(saveState);
   }, [flushAcceptedRewardTransactions, saveState]);
 
-  // FPS meter & Latency ticker
   useEffect(() => {
-    let frameCount = 0;
-    let lastTime = performance.now();
-    let animId: number;
+    if (!showPlayerStatsOverlay) return;
+    const update = () => setDisplayPlayTime(getCurrentPlayTime());
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [getCurrentPlayTime, showPlayerStatsOverlay]);
 
-    const tick = () => {
-      frameCount++;
-      const now = performance.now();
-      if (now - lastTime >= 1000) {
-        setFps(Math.round((frameCount * 1000) / (now - lastTime)));
-        frameCount = 0;
-        lastTime = now;
-      }
-      animId = requestAnimationFrame(tick);
+
+  useEffect(() => {
+    const remember = () => {
+      preferences.setItem('aetheria_music_enabled', String(AetheriaAudioEngine.getMusicState()));
+      preferences.setItem('aetheria_effects_muted', String(AetheriaAudioEngine.getMuteState()));
     };
-    animId = requestAnimationFrame(tick);
-
-    // Fluctuate simulated latency
-    const msInterval = setInterval(() => {
-      setLatency(prev => {
-        const diff = Math.floor(Math.random() * 7) - 3; // -3 to +3
-        const next = prev + diff;
-        return Math.max(14, Math.min(38, next));
-      });
-    }, 1800);
-
-    // Track play time every second using Date.now() for reliability
-    const playTimeInterval = setInterval(() => {
-      setDisplayPlayTime(basePlayTimeRef.current + Math.floor((Date.now() - sessionStartRef.current) / 1000));
-    }, 1000);
-
-    // Auto-save play time to localStorage every 30 seconds
-    const playTimeSaveInterval = setInterval(() => {
-      try {
-        const stored = localStorage.getItem('aetheria_rpg_save_v3');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          const currentPT = basePlayTimeRef.current + Math.floor((Date.now() - sessionStartRef.current) / 1000);
-          parsed.stats = { ...(parsed.stats || {}), playTime: currentPT };
-          writeTrackedLocalJson(localStorage, 'aetheria_rpg_save_v3', parsed, { acknowledgesProgress: false });
-        }
-      } catch (_e) { /* silent */ }
-    }, 30000);
-
-    // Save play time when the user leaves/closes the tab
-    const handleBeforeUnload = () => {
-      try {
-        const stored = localStorage.getItem('aetheria_rpg_save_v3');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          const currentPT = basePlayTimeRef.current + Math.floor((Date.now() - sessionStartRef.current) / 1000);
-          parsed.stats = { ...(parsed.stats || {}), playTime: currentPT };
-          writeTrackedLocalJson(localStorage, 'aetheria_rpg_save_v3', parsed, { acknowledgesProgress: false });
-        }
-      } catch (_e) { /* silent */ }
+    AetheriaAudioEngine.setMute(preferences.getItem('aetheria_effects_muted') === 'true');
+    AetheriaAudioEngine.restoreMusicPreference(preferences.getItem('aetheria_music_enabled') !== 'false');
+    const unsubscribe = AetheriaAudioEngine.subscribe(remember);
+    const unlock = (event: Event) => {
+      if (event instanceof KeyboardEvent && (event.key === 'Escape' || event.ctrlKey || event.metaKey || event.altKey)) return;
+      const toggling = event.target instanceof Element && event.target.closest('[data-music-toggle]');
+      if (!toggling && AetheriaAudioEngine.getMusicState()) AetheriaAudioEngine.startMusic();
+      else AetheriaAudioEngine.resume();
+      cleanup();
     };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-
+    const cleanup = () => {
+      window.removeEventListener('click', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+    };
+    window.addEventListener('click', unlock, true);
+    window.addEventListener('keydown', unlock, true);
+    const updateConnection = () => AetheriaAudioEngine.updateConnection(navigator.onLine !== false);
+    window.addEventListener('online', updateConnection);
+    window.addEventListener('offline', updateConnection);
     return () => {
-      cancelAnimationFrame(animId);
-      clearInterval(msInterval);
-      clearInterval(playTimeInterval);
-      clearInterval(playTimeSaveInterval);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
+      cleanup();
+      unsubscribe();
+      window.removeEventListener('online', updateConnection);
+      window.removeEventListener('offline', updateConnection);
     };
   }, []);
 
-  // Sync mute settings to audio core
-  useEffect(() => {
-    AetheriaAudioEngine.setMute(muteSfx);
-  }, [muteSfx]);
-
-  // Auto-start BGM on mount or the very first user interaction (click, touch, keypress, mousemove, etc.)
-  // Browsers require a user gesture before audio can play — this hooks all possible gestures.
-  useEffect(() => {
-    // Attempt autoplay immediately (may succeed if permission was already granted previously)
-    AetheriaAudioEngine.resume();
-    AetheriaAudioEngine.startMusic();
-
-    const startOnFirstInteraction = () => {
-      AetheriaAudioEngine.resume();
-      AetheriaAudioEngine.startMusic();
-      cleanupListeners();
-    };
-
-    const cleanupListeners = () => {
-      window.removeEventListener('click', startOnFirstInteraction);
-      window.removeEventListener('touchstart', startOnFirstInteraction);
-      window.removeEventListener('keydown', startOnFirstInteraction);
-      window.removeEventListener('mousedown', startOnFirstInteraction);
-    };
-
-    window.addEventListener('click', startOnFirstInteraction);
-    window.addEventListener('touchstart', startOnFirstInteraction);
-    window.addEventListener('keydown', startOnFirstInteraction);
-    window.addEventListener('mousedown', startOnFirstInteraction);
-
-    return () => {
-      cleanupListeners();
-    };
-  }, []);
-
-  // Load state from local storage on bootstrap
-  useEffect(() => {
-    try {
-      // Initialize audio volume scales from disk if they exist
-      const savedBgm = localStorage.getItem('aetheria_bgm_volume');
-      const savedSfx = localStorage.getItem('aetheria_sfx_volume');
-      if (savedBgm !== null) {
-        const val = parseInt(savedBgm);
-        setBgmVolume(val);
-        AetheriaAudioEngine.setBgmVolume(val / 100);
-      } else {
-        AetheriaAudioEngine.setBgmVolume(1.0);
-      }
-      if (savedSfx !== null) {
-        const val = parseInt(savedSfx);
-        setSfxVolume(val);
-        AetheriaAudioEngine.setSfxVolume(val / 100);
-      } else {
-        AetheriaAudioEngine.setSfxVolume(1.0);
-      }
-
-      const stored = localStorage.getItem('aetheria_rpg_save_v3');
-      setLocalSaveExistedAtLaunch(Boolean(stored));
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        const normalized = normalizeLoadedSaveState(parsed);
-
-        // Initialize play time refs from the loaded save
-        basePlayTimeRef.current = normalized.stats?.playTime || 0;
-        sessionStartRef.current = Date.now();
-        setDisplayPlayTime(normalized.stats?.playTime || 0);
-
-        setSaveState(normalized);
-      }
-
-      const storedHistory = localStorage.getItem('aetheria_pull_history');
-      if (storedHistory) {
-        setPullHistory(JSON.parse(storedHistory));
-      }
-    } catch (e) {
-      console.warn("Could not load save state on local drive, initializing default.", e);
-    } finally {
-      setLocalSaveReady(true);
-    }
-  }, []);
-
-  const applyCloudBundle = useCallback((bundle: { saveState: SaveState; pullHistory: { name: string; rarity: number; time: string }[] }) => {
-    const normalized = normalizeLoadedSaveState(bundle.saveState);
-    writeTrackedLocalJson(localStorage, 'aetheria_rpg_save_v3', normalized);
-    writeTrackedLocalJson(localStorage, 'aetheria_pull_history', bundle.pullHistory.slice(0, 100));
-    basePlayTimeRef.current = normalized.stats?.playTime || 0;
+  // A bootstrap or cloud load must not count as a new player edit.
+  const lastPersisted = useRef({ saveState, pullHistory });
+  const adoptSave = useCallback((normalized: SaveState, history: typeof pullHistory) => {
+    lastPersisted.current = { saveState: normalized, pullHistory: history };
+    basePlayTimeRef.current = normalized.stats.playTime || 0;
     sessionStartRef.current = Date.now();
-    setDisplayPlayTime(normalized.stats?.playTime || 0);
     setSaveState(normalized);
-    setPullHistory(bundle.pullHistory.slice(0, 100));
+    setPullHistory(history);
   }, []);
+
+  useEffect(() => {
+    const device = readDeviceSave(getProgressStorage());
+    if (device.status === 'ready') {
+      setLocalSaveExistedAtLaunch(true);
+      adoptSave(device.save, device.history);
+    } else if (device.status !== 'empty') {
+      reportSaveProblem(device.status);
+    }
+    setLocalSaveReady(true);
+    return watchOtherTabs();
+  }, [adoptSave]);
+
+  const applyCloudBundle = useCallback((bundle: { saveState: SaveState; pullHistory: typeof pullHistory }) => {
+    // The cloud coordinator already stored the accepted revision.
+    adoptSave(normalizeLoadedSaveState(bundle.saveState), bundle.pullHistory.slice(0, 100));
+  }, [adoptSave]);
+
+  const persistProgress = useCallback(() => {
+    if (!localSaveReady) return;
+    const previous = lastPersisted.current;
+    if (previous.saveState === saveState && previous.pullHistory === pullHistory) return;
+    const storage = getProgressStorage();
+    if (!storage) { reportSaveProblem('unavailable'); return; }
+    try {
+      writeDeviceProgress(storage, {
+        saveState: previous.saveState === saveState ? undefined : saveState,
+        pullHistory: previous.pullHistory === pullHistory ? undefined : pullHistory,
+      });
+      lastPersisted.current = { saveState, pullHistory };
+    } catch { reportSaveProblem('full'); }
+  }, [localSaveReady, saveState, pullHistory]);
+
+  // React can replay updater functions. Write each committed snapshot once.
+  React.useLayoutEffect(persistProgress, [persistProgress]);
+
+  useEffect(() => {
+    if (!enteredSimulationThisSession || !localSaveReady || saveProblem) return;
+    const checkpoint = () => {
+      if (document.hidden || getSaveProblem()) return;
+      const playTime = getCurrentPlayTime();
+      setSaveState(prev => playTime <= (prev.stats.playTime ?? 0) ? prev
+        : { ...prev, stats: { ...prev.stats, playTime } });
+    };
+    const interval = window.setInterval(checkpoint, 30000);
+    const onPageHide = () => {
+      const storage = getProgressStorage();
+      const latest = lastPersisted.current.saveState;
+      if (!storage || getSaveProblem() || !latest.lastLoginDateStr) return;
+      const playTime = getCurrentPlayTime();
+      if (playTime <= (latest.stats.playTime ?? 0)) return;
+      try {
+        writeTrackedLocalJson(storage, LOCAL_GAME_SAVE_KEY, {
+          ...latest, stats: { ...latest.stats, playTime },
+        }, { acknowledgesProgress: false });
+      } catch { reportSaveProblem('full'); }
+    };
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, [enteredSimulationThisSession, localSaveReady, saveProblem, getCurrentPlayTime]);
 
   const cloudAccount = useCloudAccount({
     saveState,
     pullHistory,
     localSaveReady,
     hasLocalProgress: localSaveExistedAtLaunch || enteredSimulationThisSession,
+    localSyncBlocked: saveProblem !== null,
     applyCloudBundle
   });
 
   // Check and refresh shop hourly
   useEffect(() => {
-    const checkRefresh = () => {
-      const currentHour = Math.floor(Date.now() / (1000 * 60 * 60));
-      if (saveState.lastShopRefreshHour !== undefined && saveState.lastShopRefreshHour !== currentHour) {
-        setSaveState(prev => {
-          if (prev.lastShopRefreshHour === currentHour) return prev;
-          const updated = {
-            ...prev,
-            lastShopRefreshHour: currentHour,
-            purchasedShopItemIds: []
-          };
-          try {
-            writeTrackedLocalJson(localStorage, 'aetheria_rpg_save_v3', updated);
-          } catch (err) {
-            console.error("Local save persistence error", err);
-          }
-          return updated;
-        });
-      }
-    };
-
-    checkRefresh();
-    const interval = setInterval(checkRefresh, 1000);
-    return () => clearInterval(interval);
-  }, [saveState.lastShopRefreshHour]);
+    return startShopRefresh(activeScreen, localSaveReady, saveState.lastShopRefreshHour, currentHour => {
+      triggerSaveUpdate(prev => refreshShopForHour(prev, currentHour));
+    });
+  }, [activeScreen, localSaveReady, saveState.lastShopRefreshHour]);
 
   // Periodic check to unlock next reward day if timer expires during active gameplay
   useEffect(() => {
@@ -973,11 +959,6 @@ export default function App() {
         characterEquippedWeapon: normalizeUniqueEquippedWeapons(updated.characterEquippedWeapon || {}),
         stats: { ...updated.stats, playTime: currentPlayTime }
       };
-      try {
-        writeTrackedLocalJson(localStorage, 'aetheria_rpg_save_v3', withPlayTime);
-      } catch (err) {
-        console.error("Local save persistence error", err);
-      }
       return withPlayTime;
     });
   };
@@ -1020,7 +1001,7 @@ export default function App() {
       setTimeout(() => {
         showInGameAlert(
           `✨ DEV CHEAT: +10 LEVELS! Reached LV.${nextLevel}!`,
-          `Gained Level Milestone Rewards: +${lvlUpGems} Gems / +${lvlUpMora.toLocaleString()} Mora gold!`,
+          `+${lvlUpGems} Gems / +${lvlUpMora.toLocaleString()} Mora`,
           "success"
         );
       }, 100);
@@ -1094,8 +1075,8 @@ export default function App() {
       if (hasLeveledUp) {
         setTimeout(() => {
           showInGameAlert(
-            `✨ ELDRIC THORNE LEVEL UP! Reached LV.${nextLevel}!`,
-            `Gained Level Milestone Rewards: +${lvlUpGems} Gems / +${lvlUpMora.toLocaleString()} Mora gold!`,
+            `Player level ${nextLevel} reached!`,
+            `+${lvlUpGems} Gems / +${lvlUpMora.toLocaleString()} Mora`,
             "success"
           );
           AetheriaAudioEngine.playLevelUp();
@@ -1125,16 +1106,7 @@ export default function App() {
         stats: statsCopy
       };
 
-      // Sync Mora quest targets
-      let withMoraQuest = checkQuestProgress(newState, 'mora_hoard', newState.mora);
-
-      // Check pull quests
-      if (gemsDiff < 0) {
-        // Reduced average cost is 144 Gems on multi, or 160 on single. Check approximate counts.
-        const pullsCount = Math.abs(gemsDiff) >= 1440 ? 10 : 1;
-        return checkQuestProgress(withMoraQuest, 'gacha_pull', pullsCount);
-      }
-      return withMoraQuest;
+      return checkQuestProgress(newState, 'mora_hoard', newState.mora);
     });
 
     enqueueRewardReveal(rewardEvents);
@@ -1156,7 +1128,7 @@ export default function App() {
         //   );
         // }, 100);
 
-        return {
+        const updated = recordGrantEarnings(prev, {
           ...prev,
           characterPortraits: {
             ...currentPortraits,
@@ -1169,18 +1141,11 @@ export default function App() {
             return i;
           }),
           mora: prev.mora + 2000
-        };
+        });
+        return checkQuestProgress(updated, 'mora_hoard', updated.mora);
       }
 
       const charTemplate = PLAYABLE_CHARACTERS.find(c => c.id === id);
-      const defaultWeaponId = (() => {
-        if (!charTemplate) return 'start_w_1';
-        if (charTemplate.weaponType === 'Claymore') return 'start_w_2';
-        if (charTemplate.weaponType === 'Bow') return 'start_w_3';
-        if (charTemplate.weaponType === 'Catalyst') return 'start_w_4';
-        if (charTemplate.weaponType === 'Polearm') return 'start_w_5';
-        return 'start_w_1';
-      })();
 
       const updated = {
         ...prev,
@@ -1188,7 +1153,7 @@ export default function App() {
         characterLevels: { ...prev.characterLevels, [id]: 1 },
         characterPortraits: { ...currentPortraits, [id]: 0 },
         characterHp: { ...prev.characterHp, [id]: charTemplate?.baseStats.hp || 1000 },
-        characterEquippedWeapon: assignUniqueWeaponOwner(prev.characterEquippedWeapon || {}, id, defaultWeaponId),
+        characterEquippedWeapon: equipAvailableStarter(prev, charTemplate),
         partyIds: prev.partyIds
       };
 
@@ -1286,22 +1251,16 @@ export default function App() {
         return w;
       });
 
-      const maxLevel = Math.max(...updatedWeapons.map(w => w.level));
-
-      let updatedState = {
+      return syncWeaponQuests({
         ...prev,
         mora: prev.mora - upgradeCost,
         inventoryWeapons: updatedWeapons
-      };
-
-      // Check weapon high level progress
-      updatedState = checkQuestProgress(updatedState, 'level_weapon_high', maxLevel);
-      return updatedState;
+      }, nextLevel);
     });
 
     showInGameAlert(
-      "Ascension upgrade successful!",
-      `Weapon upgraded to Level ${nextLevel}. Base ATK has increased by +2!`,
+      `${weapon.name} · Lv. ${nextLevel}`,
+      `Base ATK ${weapon.baseAtk} → ${weapon.baseAtk + 2}`,
       "success"
     );
     AetheriaAudioEngine.playSlash();
@@ -1500,11 +1459,12 @@ export default function App() {
     }
 
     const samePart = consumedArtifacts.every(artifact => isSameArtifactPart(artifact, baseArtifact));
-    const blockedArtifact = consumedArtifacts.some(artifact => artifact.isLocked || artifact.equippedTo);
+    const reservedIds = getSavedBuildArtifactIds(saveState.savedTeamBuilds);
+    const blockedArtifact = consumedArtifacts.some(artifact => !isAvailableFusionMaterial(artifact, reservedIds));
     if (!samePart || blockedArtifact) {
       showInGameAlert(
         "Artifact Fusion Blocked!",
-        "Only unlocked, unequipped artifacts with the exact same name, set, slot, and tier can be fused.",
+        "Use three identical unlocked, unequipped copies that are not in any saved team build.",
         "error"
       );
       return { success: false };
@@ -1551,10 +1511,11 @@ export default function App() {
       const currentConsumed = currentArtifacts.filter(artifact => consumeIdSet.has(artifact.id));
       const currentBase = currentConsumed[0];
       const currentRule = currentBase ? getArtifactFusionRule(currentBase.rarity) : null;
+      const currentReservedIds = getSavedBuildArtifactIds(prev.savedTeamBuilds);
       const stillValid = currentConsumed.length === 3
         && Boolean(currentRule)
         && currentConsumed.every(artifact => isSameArtifactPart(artifact, currentBase))
-        && currentConsumed.every(artifact => !artifact.isLocked && !artifact.equippedTo)
+        && currentConsumed.every(artifact => isAvailableFusionMaterial(artifact, currentReservedIds))
         && !currentArtifacts.some(artifact => artifact.id === upgradedArtifact.id)
         && prev.mora >= costMora
         && prev.aetherGems >= costGems;
@@ -1611,10 +1572,6 @@ export default function App() {
       } else if (pk === 'reactions') {
         statsCopy.reactionsTriggered++;
         qType = 'reaction';
-      } else if (pk === 'rogueRoom' && val !== undefined) {
-        if (val > (statsCopy.highScoreRogueRoom || 0)) {
-          statsCopy.highScoreRogueRoom = val;
-        }
       }
 
       const updated = {
@@ -1629,45 +1586,47 @@ export default function App() {
     });
   };
 
-  const handleCompleteRogueRun = (durationSecs: number) => {
-    triggerSaveUpdate(prev => {
-      const improved = getImprovedClearTime(prev.stats.fastestRogueClearSecs, durationSecs);
-      return improved === undefined
-        ? prev
-        : { ...prev, stats: { ...prev.stats, fastestRogueClearSecs: improved } };
-    });
-  };
+  const handleRogueRoomPaid = (before: SaveState, after: SaveState) => {
+    const events: RewardRevealEvent[] = [];
+    const gems = after.aetherGems - before.aetherGems;
+    const mora = after.mora - before.mora;
+    if (gems > 0) events.push(createRewardRevealEvent('gems', gems));
+    if (mora > 0) events.push(createRewardRevealEvent('mora', mora));
+    enqueueRewardReveal(events);
 
-  // Check and increment quest progress states
-  const checkQuestProgress = (state: SaveState, type: string, amount: number) => {
-    const updatedQuests = state.activeQuests.map(q => {
-      if (q.type === type && !q.completed) {
-        let nextVal = q.currentValue;
-        if (type === 'level_up' || type === 'level_weapon_high' || type === 'mora_hoard' || type === 'own_chars') {
-          nextVal = Math.max(nextVal, amount); // check highest level/item threshold
-        } else {
-          nextVal += amount;
-        }
-
-        const isNowCompleted = nextVal >= q.targetValue;
-        return {
-          ...q,
-          currentValue: nextVal,
-          completed: isNowCompleted
-        };
-      }
-      return q;
-    });
-
-    return {
-      ...state,
-      activeQuests: updatedQuests
-    };
+    const level = after.playerLevel ?? 1;
+    const previous = before.playerLevel ?? 1;
+    if (level > previous) {
+      const levelsEarned = (level - previous) * (previous + 1 + level) / 2;
+      showInGameAlert(
+        `Player level ${level} reached!`,
+        `+${levelsEarned * 200} Gems / +${(levelsEarned * 2500).toLocaleString()} Mora`,
+        'success',
+      );
+      AetheriaAudioEngine.playLevelUp();
+    }
   };
 
   const handleStartStoryBattle = (config: { stageId: string; isHardMode: boolean; isCharStory: boolean; choiceSelections: StoryChoiceSelections; charId?: string; act?: number }) => {
+    const progress = normalizeStoryProgress(saveState.storyProgress);
+    if (!saveState.partyIds.some(id => saveState.unlockedCharacterIds.includes(id))) {
+      showInGameAlert('Party required', 'Choose a hero in Party Setup before starting a story battle.', 'info');
+      return;
+    }
+    if (!config.isCharStory) {
+      const blocker = campaignBlocker(progress, config.stageId, config.isHardMode, devCheatsEnabled);
+      if (blocker) {
+        showInGameAlert('Stage locked', blocker, 'info');
+        return;
+      }
+    }
     storyBattleOutcomeHandledRef.current = false;
-    setStoryBattleConfig(config);
+    storyVictorySavedRef.current = false;
+    setStoryBattleConfig({
+      ...config,
+      lastBest: progress.fastestClearTimes[storyRecordKey(config.stageId, config.isHardMode)],
+      payout: getStoryPayout(progress, config.stageId, config.isHardMode, config.choiceSelections),
+    });
     runWithTransition('arena', () => {
       AetheriaAudioEngine.setBgmContext('story-battle');
       setStoryBattleActive(true);
@@ -1684,7 +1643,15 @@ export default function App() {
     });
   };
 
-  const handleStoryBattleEnd = (victory: boolean, stats: { stars: number; hp: Record<string, number>; ult: Record<string, number>; duration: number; deaths: number }) => {
+  // Save at the victory boundary. Dismissing the results only advances the story.
+  const handleStoryVictory = (result: { stars: number; duration: number }) => {
+    if (storyVictorySavedRef.current) return;
+    storyVictorySavedRef.current = true;
+    const { stageId, isHardMode, choiceSelections } = storyBattleConfig;
+    triggerSaveUpdate(prev => settleStoryVictory(prev, stageId, isHardMode, choiceSelections, result));
+  };
+
+  const handleStoryBattleEnd = (victory: boolean) => {
     if (storyBattleOutcomeHandledRef.current) return;
     storyBattleOutcomeHandledRef.current = true;
 
@@ -1695,152 +1662,13 @@ export default function App() {
       return;
     }
 
-    const stageId = storyBattleConfig.stageId;
-    const isHardMode = storyBattleConfig.isHardMode;
-    const isCharStory = storyBattleConfig.isCharStory;
-    const choiceSelections = storyBattleConfig.choiceSelections;
-
-    triggerSaveUpdate(prev => {
-      const progress = normalizeStoryProgress(prev.storyProgress);
-      const improvedTime = getImprovedClearTime(progress.fastestClearTimes[stageId], stats.duration);
-      const nextFastestClearTimes = improvedTime === undefined
-        ? progress.fastestClearTimes
-        : { ...progress.fastestClearTimes, [stageId]: improvedTime };
-
-      let nextCompletedStages = [...progress.completedStages];
-      let nextHardCompletedStages = [...(progress.hardModeCompletedStages || [])];
-      let nextUnlockedLoreEntries = [...progress.unlockedLoreEntries];
-      let nextCompletedCharacterStoryActs = { ...progress.completedCharacterStoryActs };
-      let nextCharacterPortraits = { ...(prev.characterPortraits || {}) };
-      
-      let nextGems = prev.aetherGems;
-      let nextMora = prev.mora;
-      let nextInventoryItems = [...prev.inventoryItems];
-
-      const prevStars = progress.starRatings[stageId] || 0;
-      const nextStarRatings = {
-        ...progress.starRatings,
-        [stageId]: Math.max(prevStars, stats.stars)
-      };
-
-      if (isCharStory) {
-        const charId = storyBattleConfig.charId!;
-        const act = storyBattleConfig.act!;
-        const actPrev = nextCompletedCharacterStoryActs[charId] || 0;
-        if (actPrev < act) {
-          const spec = getStageSpec(stageId, choiceSelections);
-          nextGems += spec.firstClearRewards.gems;
-          nextMora += spec.firstClearRewards.mora;
-          nextCompletedCharacterStoryActs[charId] = act;
-          nextUnlockedLoreEntries = mergeUnlockedStoryMemories(nextUnlockedLoreEntries, stageId);
-        }
-      } else {
-        const [chapStr, stageStr] = stageId.split('-');
-        const chapterNum = parseInt(chapStr);
-        const stageNum = parseInt(stageStr);
-
-        const spec = getStageSpec(stageId, choiceSelections);
-        const isFirstClear = !progress.completedStages.includes(stageId);
-        const isFirstHardClear = isHardMode && !progress.hardModeCompletedStages?.includes(stageId);
-
-        if (isHardMode) {
-          if (!nextHardCompletedStages.includes(stageId)) {
-            nextHardCompletedStages.push(stageId);
-            if (isFirstHardClear) {
-              nextMora += spec.firstClearRewards.mora * 2;
-              nextInventoryItems = nextInventoryItems.map(item =>
-                item.type === 'char_xp' ? { ...item, count: item.count + spec.firstClearRewards.charXp * 2 } : item
-              );
-            }
-          }
-        } else {
-          if (!nextCompletedStages.includes(stageId)) {
-            nextCompletedStages.push(stageId);
-            if (isFirstClear) {
-              nextGems += spec.firstClearRewards.gems;
-              nextMora += spec.firstClearRewards.mora;
-              nextInventoryItems = nextInventoryItems.map(item =>
-                item.type === 'char_xp' ? { ...item, count: item.count + spec.firstClearRewards.charXp } : item
-              );
-              if (spec.firstClearRewards.ascensionMaterialCount) {
-                nextInventoryItems = nextInventoryItems.map(item =>
-                  item.type === 'ascension' ? { ...item, count: item.count + spec.firstClearRewards.ascensionMaterialCount! } : item
-                );
-              }
-              nextUnlockedLoreEntries = mergeUnlockedStoryMemories(nextUnlockedLoreEntries, stageId);
-            }
-          }
-
-          if (stageNum === 5) {
-            const nextChapterNum = Math.min(10, chapterNum + 1);
-            progress.currentStage = `${nextChapterNum}-1`;
-            progress.currentChapter = nextChapterNum;
-            const chapClearKey = `chapter-${chapterNum}-clear`;
-            if (!nextUnlockedLoreEntries.includes(chapClearKey)) {
-              nextUnlockedLoreEntries.push(chapClearKey);
-            }
-          } else {
-            progress.currentStage = `${chapterNum}-${stageNum + 1}`;
-          }
-        }
-      }
-
-      let updatedState: SaveState = {
-        ...prev,
-        aetherGems: nextGems,
-        mora: nextMora,
-        inventoryItems: nextInventoryItems,
-        characterPortraits: nextCharacterPortraits,
-        storyProgress: {
-          ...progress,
-          completedStages: nextCompletedStages,
-          hardModeCompletedStages: nextHardCompletedStages,
-          starRatings: nextStarRatings,
-          unlockedLoreEntries: nextUnlockedLoreEntries,
-          completedCharacterStoryActs: nextCompletedCharacterStoryActs,
-          fastestClearTimes: nextFastestClearTimes,
-        }
-      };
-
-      const totalClearedChapters = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter(c => {
-        return [1, 2, 3, 4, 5].every(s => nextCompletedStages.includes(`${c}-${s}`));
-      }).length;
-
-      const totalStarsCount = (Object.values(nextStarRatings) as number[]).reduce((sum, v) => sum + v, 0);
-
-      updatedState = checkQuestProgress(updatedState, 'story_clear_chapter', totalClearedChapters);
-      updatedState = checkQuestProgress(updatedState, 'story_earn_stars', totalStarsCount);
-      if (stageId === '3-5') {
-        updatedState = checkQuestProgress(updatedState, 'story_defeat_boss', 1);
-      }
-
-      return updatedState;
-    });
-
-    const currentProgress = normalizeStoryProgress(saveState.storyProgress);
-    const rewardSpec = getStageSpec(stageId, choiceSelections);
+    const { stageId, isCharStory, choiceSelections, payout } = storyBattleConfig;
     const storyRewardEvents: RewardRevealEvent[] = [];
-
-    if (isCharStory) {
-      const charId = storyBattleConfig.charId!;
-      const act = storyBattleConfig.act!;
-      if ((currentProgress.completedCharacterStoryActs[charId] || 0) < act) {
-        storyRewardEvents.push(createRewardRevealEvent('gems', rewardSpec.firstClearRewards.gems));
-        storyRewardEvents.push(createRewardRevealEvent('mora', rewardSpec.firstClearRewards.mora));
-      }
-    } else if (isHardMode) {
-      if (!currentProgress.hardModeCompletedStages?.includes(stageId)) {
-        storyRewardEvents.push(createRewardRevealEvent('mora', rewardSpec.firstClearRewards.mora * 2));
-      }
-    } else if (!currentProgress.completedStages.includes(stageId)) {
-      storyRewardEvents.push(createRewardRevealEvent('gems', rewardSpec.firstClearRewards.gems));
-      storyRewardEvents.push(createRewardRevealEvent('mora', rewardSpec.firstClearRewards.mora));
-    }
-
+    if (payout?.gems) storyRewardEvents.push(createRewardRevealEvent('gems', payout.gems));
+    if (payout?.mora) storyRewardEvents.push(createRewardRevealEvent('mora', payout.mora));
     enqueueRewardReveal(storyRewardEvents, `story-${stageId}`);
 
     if (isCharStory) {
-      const spec = getStageSpec(stageId, choiceSelections);
       const characterStoryScene = storyBattleConfig.charId && storyBattleConfig.act
         ? (() => {
             const authoredScene = getStoryScene(stageId, 'after', choiceSelections);
@@ -1854,11 +1682,11 @@ export default function App() {
         if (characterStoryScene?.slides.length) {
           setActiveCutsceneScene(characterStoryScene);
         }
-        showInGameAlert(
-          "Character Story Cleared!",
-          `Received +${spec.firstClearRewards.gems} Gems and +${spec.firstClearRewards.mora.toLocaleString()} Mora. Character Stories do not grant stat bonuses or combat power.`,
-          "success"
-        );
+        if (!characterStoryScene?.slides.length) {
+          showInGameAlert('Character Story Cleared', payout?.firstClear
+            ? `+${payout.gems} Gems and +${payout.mora.toLocaleString()} Mora`
+            : 'First-clear rewards already collected.', 'success');
+        }
       });
       return;
     }
@@ -1873,140 +1701,45 @@ export default function App() {
       if (scene.slides.length > 0) {
         setActiveCutsceneScene(scene);
       } else {
-        showInGameAlert("Victory!", "Story battle resolved successfully. First-clear drops added where available!", "success");
+        showInGameAlert('Victory!', payout?.firstClear ? 'First-clear rewards collected.' : 'Stage cleared again.', 'success');
       }
     });
   };
 
-  // Claim specific finished Quest rewards
+  const commitQuestRewards = (prev: SaveState, quests: Quest[], transaction: PendingRewardTransaction, all: boolean) => {
+    const result = applyQuestClaims(prev, quests);
+    if (!result.questIds.length) {
+      transaction.status = 'rejected';
+      return prev;
+    }
+    transaction.status = 'accepted';
+    transaction.commit = {
+      type: 'quest',
+      questIds: result.questIds,
+      completedQuestCountBefore: prev.completedQuestIds.length,
+    };
+    transaction.rewards = result.rewards;
+    transaction.notifications = [{
+      message: all ? 'Claimed All Quest Rewards!' : 'Claimed Quest Reward Successfully!',
+      solution: `Received ${result.summary}.`,
+      type: 'success',
+    }];
+    transaction.audio = all ? 'ultimate' : 'wave-clear';
+    return recordGrantEarnings(prev, result.state);
+  };
+
   const claimQuestReward = (questId: string) => {
     const transaction = beginRewardTransaction(`quest:${questId}`, `quest-${questId}`);
     if (!transaction) return;
 
     triggerSaveUpdate(prev => {
-      const quest = prev.activeQuests.find(quest =>
-        quest.id === questId
-        && quest.completed
-      );
+      const quest = prev.activeQuests.find(quest => quest.id === questId && quest.completed);
       if (!quest) {
         transaction.status = 'rejected';
         return prev;
       }
       transaction.source = `quest-${quest.id}`;
-
-      let nextGems = prev.aetherGems + quest.rewardTokens;
-      let nextMora = prev.mora + quest.rewardMora;
-      
-      const witBonus = (['kill_enemy','kill_boss','parry','reaction'].includes(quest.type)) ? 3 : 0;
-      let nextInventoryItems = prev.inventoryItems.map(item =>
-        item.type === 'char_xp' ? { ...item, count: item.count + witBonus } : item
-      );
-
-      let nextUnlockedCharacterIds = [...prev.unlockedCharacterIds];
-      let nextCharacterLevels = { ...prev.characterLevels };
-      let nextCharacterPortraits = { ...(prev.characterPortraits || {}) };
-      let nextCharacterHp = { ...prev.characterHp };
-      let nextCharacterEquippedWeapon = { ...prev.characterEquippedWeapon };
-      let nextPartyIds = [...prev.partyIds];
-      let nextInventoryWeapons = [...prev.inventoryWeapons];
-
-      if (quest.rewardWeaponName) {
-        const weaponId = 'quest_w_' + Date.now();
-        const weaponObj: Weapon = {
-          id: weaponId,
-          name: quest.rewardWeaponName,
-          rarity: 4,
-          weaponType: 'Sword',
-          baseAtk: 42,
-          statBonus: 'ATK +6%',
-          level: 1
-        };
-        if (quest.rewardWeaponName.includes('Claymore')) weaponObj.weaponType = 'Claymore';
-        else if (quest.rewardWeaponName.includes('Bow')) weaponObj.weaponType = 'Bow';
-        else if (quest.rewardWeaponName.includes('Catalyst')) weaponObj.weaponType = 'Catalyst';
-        else if (quest.rewardWeaponName.includes('Polearm')) weaponObj.weaponType = 'Polearm';
-        nextInventoryWeapons.push(weaponObj);
-      }
-
-      if (quest.rewardCharacterId) {
-        const id = quest.rewardCharacterId;
-        if (nextUnlockedCharacterIds.includes(id)) {
-          nextCharacterPortraits[id] = unlockNextPortraitTier(nextCharacterPortraits, id);
-          nextInventoryItems = nextInventoryItems.map(i => i.type === 'char_xp' ? { ...i, count: i.count + 5 } : i);
-          nextMora += 2000;
-        } else {
-          const charTemplate = PLAYABLE_CHARACTERS.find(c => c.id === id);
-          const defaultWeaponId = (() => {
-            if (!charTemplate) return 'start_w_1';
-            if (charTemplate.weaponType === 'Claymore') return 'start_w_2';
-            if (charTemplate.weaponType === 'Bow') return 'start_w_3';
-            if (charTemplate.weaponType === 'Catalyst') return 'start_w_4';
-            if (charTemplate.weaponType === 'Polearm') return 'start_w_5';
-            return 'start_w_1';
-          })();
-          nextUnlockedCharacterIds.push(id);
-          nextCharacterLevels[id] = 1;
-          nextCharacterPortraits[id] = 0;
-          nextCharacterHp[id] = charTemplate?.baseStats.hp || 1000;
-          nextCharacterEquippedWeapon = assignUniqueWeaponOwner(nextCharacterEquippedWeapon, id, defaultWeaponId);
-        }
-      }
-
-      const filteredQuests = prev.activeQuests.filter(q => q.id !== questId);
-      let replenished = filteredQuests;
-      
-      const replenishQuestsGroup = (questsList: Quest[], grp: 'daily' | 'weekly' | 'normal') => {
-        const existingOfGroup = questsList.filter(q => q.group === grp);
-        if (existingOfGroup.length === 0) {
-          const templates = INITIAL_50_QUESTS.filter(q => q.group === grp);
-          const newQuests = templates.map(q => ({ ...q, currentValue: 0, completed: false }));
-          return [...questsList.filter(q => q.group !== grp), ...newQuests];
-        }
-        return questsList;
-      };
-      
-      replenished = replenishQuestsGroup(replenished, 'daily');
-      replenished = replenishQuestsGroup(replenished, 'weekly');
-      replenished = replenishQuestsGroup(replenished, 'normal');
-
-      let nextState: SaveState = {
-        ...prev,
-        aetherGems: nextGems,
-        mora: nextMora,
-        inventoryItems: nextInventoryItems,
-        unlockedCharacterIds: nextUnlockedCharacterIds,
-        characterLevels: nextCharacterLevels,
-        characterPortraits: nextCharacterPortraits,
-        characterHp: nextCharacterHp,
-        characterEquippedWeapon: nextCharacterEquippedWeapon,
-        partyIds: nextPartyIds,
-        inventoryWeapons: nextInventoryWeapons,
-        activeQuests: replenished,
-        completedQuestIds: [...prev.completedQuestIds, questId]
-      };
-
-      nextState = checkQuestProgress(nextState, 'own_chars', nextState.unlockedCharacterIds.length);
-      transaction.status = 'accepted';
-      transaction.commit = {
-        type: 'quest',
-        questIds: [questId],
-        completedQuestCountBefore: prev.completedQuestIds.length,
-      };
-      transaction.rewards = [
-        { kind: 'gems', quantity: quest.rewardTokens },
-        { kind: 'mora', quantity: nextMora - prev.mora },
-      ];
-      if (witBonus > 0) transaction.rewards.push({ kind: 'material', quantity: witBonus });
-      if (quest.rewardWeaponName) transaction.rewards.push({ kind: 'weapon', quantity: 1 });
-      if (quest.rewardCharacterId) transaction.rewards.push({ kind: 'character', quantity: 1 });
-      const witBonusMessage = witBonus > 0 ? ` and +${witBonus} Hero's Wit` : '';
-      transaction.notifications = [{
-        message: 'Claimed Quest Reward Successfully!',
-        solution: `Received +${quest.rewardTokens} Aether Gems and +${quest.rewardMora.toLocaleString()} Mora${witBonusMessage}. Spend them right away in wishes loop!`,
-        type: 'success',
-      }];
-      transaction.audio = 'wave-clear';
-      return nextState;
+      return commitQuestRewards(prev, [quest], transaction, false);
     });
   };
 
@@ -2026,51 +1759,7 @@ export default function App() {
         }];
         return prev;
       }
-
-      const totalTokens = completedQuests.reduce((sum, quest) => sum + quest.rewardTokens, 0);
-      const totalMora = completedQuests.reduce((sum, quest) => sum + quest.rewardMora, 0);
-      const completedIds = completedQuests.map(quest => quest.id);
-      const filteredQuests = prev.activeQuests.filter(q => !completedIds.includes(q.id));
-      let replenished = filteredQuests;
-      
-      const replenishQuestsGroup = (questsList: Quest[], grp: 'daily' | 'weekly' | 'normal') => {
-        const existingOfGroup = questsList.filter(q => q.group === grp);
-        if (existingOfGroup.length === 0) {
-          const templates = INITIAL_50_QUESTS.filter(q => q.group === grp);
-          const newQuests = templates.map(q => ({ ...q, currentValue: 0, completed: false }));
-          return [...questsList.filter(q => q.group !== grp), ...newQuests];
-        }
-        return questsList;
-      };
-      
-      replenished = replenishQuestsGroup(replenished, 'daily');
-      replenished = replenishQuestsGroup(replenished, 'weekly');
-      replenished = replenishQuestsGroup(replenished, 'normal');
-
-      const nextState = {
-        ...prev,
-        aetherGems: prev.aetherGems + totalTokens,
-        mora: prev.mora + totalMora,
-        activeQuests: replenished,
-        completedQuestIds: [...prev.completedQuestIds, ...completedIds]
-      };
-      transaction.status = 'accepted';
-      transaction.commit = {
-        type: 'quest',
-        questIds: completedIds,
-        completedQuestCountBefore: prev.completedQuestIds.length,
-      };
-      transaction.rewards = [
-        { kind: 'gems', quantity: totalTokens },
-        { kind: 'mora', quantity: totalMora },
-      ];
-      transaction.notifications = [{
-        message: 'Claimed All Quest Rewards!',
-        solution: `Received +${totalTokens} Aether Gems and +${totalMora.toLocaleString()} Mora. All completed quests successfully cataloged!`,
-        type: 'success',
-      }];
-      transaction.audio = 'ultimate';
-      return nextState;
+      return commitQuestRewards(prev, completedQuests, transaction, true);
     });
   };
 
@@ -2124,14 +1813,6 @@ export default function App() {
         
         rewardMsg = `Unlocked 4-Star Character: ${chosen.name}!`;
         
-        const defaultWeaponId = (() => {
-          if (chosen.weaponType === 'Claymore') return 'start_w_2';
-          if (chosen.weaponType === 'Bow') return 'start_w_3';
-          if (chosen.weaponType === 'Catalyst') return 'start_w_4';
-          if (chosen.weaponType === 'Polearm') return 'start_w_5';
-          return 'start_w_1';
-        })();
-
         const isOwned = prev.unlockedCharacterIds.includes(chosen.id);
         const currentPortraits = prev.characterPortraits || {};
         const nextLvl = isOwned
@@ -2148,9 +1829,7 @@ export default function App() {
           characterLevels: { ...prev.characterLevels, [chosen.id]: prev.characterLevels[chosen.id] || 1 },
           characterPortraits: { ...currentPortraits, [chosen.id]: nextLvl },
           characterHp: { ...prev.characterHp, [chosen.id]: prev.characterHp[chosen.id] || chosen.baseStats.hp },
-          characterEquippedWeapon: prev.characterEquippedWeapon[chosen.id]
-            ? prev.characterEquippedWeapon
-            : assignUniqueWeaponOwner(prev.characterEquippedWeapon || {}, chosen.id, defaultWeaponId),
+          characterEquippedWeapon: isOwned ? prev.characterEquippedWeapon : equipAvailableStarter(prev, chosen),
           partyIds: prev.partyIds,
           loginRewardClaimedDays: [...currentClaimed, day]
         };
@@ -2235,14 +1914,6 @@ export default function App() {
 
         rewardMsg = `Unlocked LEGENDARY 5-Star Character: ${chosen.name}!`;
 
-        const defaultWeaponId = (() => {
-          if (chosen.weaponType === 'Claymore') return 'start_w_2';
-          if (chosen.weaponType === 'Bow') return 'start_w_3';
-          if (chosen.weaponType === 'Catalyst') return 'start_w_4';
-          if (chosen.weaponType === 'Polearm') return 'start_w_5';
-          return 'start_w_1';
-        })();
-
         const isOwned = prev.unlockedCharacterIds.includes(chosen.id);
         const currentPortraits = prev.characterPortraits || {};
         const nextLvl = isOwned
@@ -2259,9 +1930,7 @@ export default function App() {
           characterLevels: { ...prev.characterLevels, [chosen.id]: prev.characterLevels[chosen.id] || 1 },
           characterPortraits: { ...currentPortraits, [chosen.id]: nextLvl },
           characterHp: { ...prev.characterHp, [chosen.id]: prev.characterHp[chosen.id] || chosen.baseStats.hp },
-          characterEquippedWeapon: prev.characterEquippedWeapon[chosen.id]
-            ? prev.characterEquippedWeapon
-            : assignUniqueWeaponOwner(prev.characterEquippedWeapon || {}, chosen.id, defaultWeaponId),
+          characterEquippedWeapon: isOwned ? prev.characterEquippedWeapon : equipAvailableStarter(prev, chosen),
           partyIds: prev.partyIds,
           loginRewardClaimedDays: [...currentClaimed, day]
         };
@@ -2287,12 +1956,12 @@ export default function App() {
         return withProg;
       }
 
-      const updated = {
+      const updated = recordGrantEarnings(prev, {
         ...prev,
         aetherGems: prev.aetherGems + gemsReward,
         mora: prev.mora + moraReward,
         loginRewardClaimedDays: [...currentClaimed, day]
-      };
+      });
 
       transaction.status = 'accepted';
       transaction.commit = { type: 'login', day };
@@ -2386,11 +2055,7 @@ export default function App() {
           pendingLoginRewardsModalRef.current = false;
           setShowLoginRewardsModal(true);
         }
-        showInGameAlert(
-          `Welcome back, ${cloudAccount.profile?.username || 'Traveler'}.`,
-          undefined,
-          'success'
-        );
+
       },
     });
   };
@@ -2402,10 +2067,9 @@ export default function App() {
   };
 
   const handleNavigateToDungeon = () => {
-    AetheriaAudioEngine.playClick();
     if (isDungeonLocked) {
       showInGameAlert(
-        "Reach Player Level 10 to unlock Rogue Dungeon.",
+        "Reach Player Level 10 to unlock Rogue Ruins.",
         `Progress: Level ${saveState.playerLevel || 1} / 10`,
         "error"
       );
@@ -2415,7 +2079,6 @@ export default function App() {
   };
 
   const handleNavigateToWish = () => {
-    AetheriaAudioEngine.playClick();
     if (isWishLocked) {
       showInGameAlert(
         "Reach Player Level 5 to unlock Celestial Summons.",
@@ -2450,24 +2113,23 @@ export default function App() {
 
   // Log gacha pulls to list
   const handleLogPulls = (items: { name: string; rarity: number }[]) => {
+    const count = items.length;
+    if (!count) return;
+    triggerSaveUpdate(prev => checkQuestProgress({
+      ...prev,
+      stats: { ...prev.stats, totalPulls: (prev.stats.totalPulls ?? 0) + count },
+    }, 'gacha_pull', count));
+
     const timeStr = new Date().toLocaleTimeString();
     const logItems = items.map(item => ({
       name: item.name,
       rarity: item.rarity,
       time: timeStr
     }));
-    setPullHistory(prev => {
-      const newHistory = [...logItems, ...prev].slice(0, 100); // Max 100 logs saved
-      try {
-        writeTrackedLocalJson(localStorage, 'aetheria_pull_history', newHistory);
-      } catch (e) {
-        console.warn("Could not preserve pull logs on disk.", e);
-      }
-      return newHistory;
-    });
+    setPullHistory(prev => [...logItems, ...prev].slice(0, 100));
   };
 
-  const cloudSyncLabel = cloudAccount.syncStatus === 'synced'
+  const cloudSyncLabel = saveProblem ? 'NOT SAVING' : cloudAccount.syncStatus === 'error' ? 'SYNC FAILED' : cloudAccount.syncStatus === 'synced'
     ? 'SYNCED'
     : cloudAccount.syncStatus === 'saving'
       ? 'SAVING'
@@ -2482,6 +2144,28 @@ export default function App() {
   const withTransitionHost = (screen: React.ReactNode) => (
     <>
       {screen}
+      {isMobile && mobileFullscreenActivated && mobileFullscreenGateOpen && (
+        <div className="fixed inset-0 z-[110000] grid place-content-center justify-items-center gap-5 bg-[#040812] px-6 text-center text-white"
+          role="status">
+          <img src={gameLogoImg} alt="" className="size-16 rounded-lg" />
+          <p className="font-display font-bold text-lg">Rotate your device to landscape to continue.</p>
+        </div>
+      )}
+      {customNotification && !isTerminated && (
+        <div role={customNotification.type === 'error' ? 'alert' : 'status'}
+          className={`pointer-events-none fixed inset-x-3 top-[max(12px,env(safe-area-inset-top))] z-[160] mx-auto w-fit max-w-[min(92vw,440px)] border-l-2 bg-[#080e18]/95 px-4 py-2.5 shadow-xl rounded-r text-[13px] leading-snug ${
+            customNotification.type === 'error' ? 'border-rose-400 text-rose-200'
+              : customNotification.type === 'success' ? 'border-emerald-400 text-emerald-200'
+              : 'border-cyan-400 text-cyan-200'
+          }`}
+        >
+          <p className="font-bold">{customNotification.message}</p>
+          {customNotification.actionSolution && (
+            <p className="text-xs mt-0.5 text-slate-200">{customNotification.actionSolution}</p>
+          )}
+        </div>
+      )}
+      {saveProblem && <DeviceSaveNotice issue={saveProblem} onRetry={persistProgress} />}
       <div
         className="pointer-events-none fixed h-0 w-0"
         data-reward-target="inventory-fallback"
@@ -2537,9 +2221,9 @@ export default function App() {
     </>
   );
 
-  if (isMobile && mobileFullscreenGateOpen) {
+  if (isMobile && mobileFullscreenGateOpen && !mobileFullscreenActivated) {
     return withTransitionHost(
-      <div className="fixed inset-0 z-[99999] flex min-h-[100dvh] items-center justify-center bg-black px-6 text-white font-sans">
+      <div className="mobile-entry fixed inset-0 z-[99999] flex min-h-[100dvh] items-center justify-center bg-black px-6 text-white font-sans">
         <div className="flex w-full max-w-sm flex-col items-center gap-5 text-center">
           <img
             src={gameLogoImg}
@@ -2576,42 +2260,27 @@ export default function App() {
   // Custom simulation closing shutdown state (Immersive terminal leave replacement)
   if (isTerminated) {
     return withTransitionHost(
-      <div className="min-h-screen bg-[#020306] text-[#22c55e] flex items-center justify-center font-mono p-6 relative">
-        <div className="absolute inset-x-0 top-0 h-1 bg-[#10b981]/25 animate-pulse" />
-        <div className="max-w-md w-full space-y-6">
-          <div className="border border-[#10b981]/30 bg-[#060b10] p-6 rounded-lg shadow-[0_0_40px_rgba(16,185,129,0.15)] space-y-4">
-            <h1 className="text-sm font-black text-[#10b981] uppercase tracking-widest flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping"></span>
-              CORE CONNECTION TERMINATED
-            </h1>
-            <div className="text-xs space-y-2 leading-relaxed opacity-85">
-              <p className="border-b border-[#10b981]/20 pb-2">&gt; Disconnecting remote server gateway...</p>
-              <p>&gt; Releasing canvas contexts and shaders...</p>
-              <p>&gt; Saving database caches (aetheria_save_v3)... Done.</p>
-              <p>&gt; purging volatile hardware registers...</p>
-              <p className="text-[#e11d48] font-bold mt-4">&gt; CORE TERMINATION SUCCESSFUL. ACCESS CEASED.</p>
-            </div>
-            
-            <div className="p-3 bg-red-950/20 text-[#fda4af] rounded text-[11px] leading-relaxed font-sans uppercase">
-              ⚠️ Simulated website shutdown finalized. Under framework sandbox rules, you may now safely close this browser window tab.
-            </div>
-          </div>
-
+      <main className="min-h-dvh bg-[#050913] text-slate-100 grid place-items-center p-6 text-center">
+        <div className="max-w-md space-y-5">
+          <Sparkles className="size-9 mx-auto text-amber-300" aria-hidden="true" />
+          <h1 className="font-serif text-3xl">Session ended</h1>
+          <p className="text-sm leading-relaxed text-slate-300">
+            {saveProblem ? 'Saving is unavailable. Closing this tab will discard unsaved changes.'
+              : cloudAccount.syncStatus === 'saving' ? 'Cloud save in progress. Keep this tab open until it finishes.'
+              : cloudAccount.user && cloudAccount.syncStatus !== 'synced'
+                ? 'Cloud sync is not confirmed. Return to the title to check your account.'
+                : 'You can close this tab or return to the title screen.'}
+          </p>
           <button
-            onClick={() => {
-              setIsTerminated(false);
-              AetheriaAudioEngine.resume();
-            }}
-            className="w-full py-3 bg-[#10b981] hover:bg-[#10b981]/80 text-[#04060b] font-black text-xs uppercase tracking-widest rounded-lg transition-transform active:scale-95 cursor-pointer text-center block"
+            onClick={() => { setIsTerminated(false); AetheriaAudioEngine.resume(); }}
+            className="min-h-12 rounded border border-cyan-300/40 bg-cyan-500/10 px-6 text-xs uppercase font-black text-cyan-100 hover:bg-cyan-400/20"
           >
-            🔌 RECONNECT TO CORE ENGINE
+            Return to title
           </button>
         </div>
-      </div>
+      </main>
     );
   }
-
-  // ENHANCED IMMERSIVE MAIN MENU UI
   if (activeScreen === 'menu') {
     return withTransitionHost(
       <div className="relative min-h-screen overflow-x-hidden text-slate-100">
@@ -2643,50 +2312,16 @@ export default function App() {
           }}
           onToggleBgm={() => {
             AetheriaAudioEngine.playClick();
-            setMenuBgmEnabled(AetheriaAudioEngine.toggleMusic());
+            AetheriaAudioEngine.toggleMusic();
           }}
         />
 
-        {/* Dynamic global error toast overlay */}
-        <AnimatePresence>
-          {customNotification && (
-            <motion.div 
-              initial={{ opacity: 0, y: -40 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -40 }}
-              className="fixed top-6 inset-x-6 z-55 max-w-md mx-auto pointer-events-auto"
-            >
-              <div className={`p-4 rounded-xl border flex flex-col gap-1.5 shadow-[0_10px_35px_rgba(0,0,0,0.5)] backdrop-blur-md ${
-                customNotification.type === 'error' 
-                  ? 'bg-red-950/90 border-red-500/40 text-red-100' 
-                  : customNotification.type === 'success' 
-                    ? 'bg-emerald-950/90 border-emerald-500/40 text-emerald-100' 
-                    : 'bg-indigo-950/90 border-indigo-500/40 text-indigo-100'
-              }`}>
-                <div className="flex justify-between items-start">
-                  <div className="flex items-center gap-2">
-                    <div className={`w-2 h-2 rounded-full ${customNotification.type === 'error' ? 'bg-red-400 animate-pulse' : 'bg-emerald-400'}`} />
-                    <span className="text-[10.5px] font-black uppercase tracking-widest font-sans">{customNotification.message}</span>
-                  </div>
-                </div>
-                {customNotification.actionSolution && (
-                  <p className="text-[10px] opacity-90 leading-relaxed bg-black/40 p-2 rounded-lg border border-white/5 font-mono uppercase mt-1">
-                    💡 <span className="text-amber-400 font-bold">ACHIEVE INSTRUCTION:</span> {customNotification.actionSolution}
-                  </p>
-                )}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
 
-        <footer className="hidden">
-          © 2026 Aetheria AAA Game Development Studio. All modules loaded correctly.
-        </footer>
 
         {showInstallBtn && (
           <button
             onClick={handleInstallClick}
-            className="fixed bottom-6 left-6 z-30 p-2.5 px-4 bg-indigo-650 hover:bg-indigo-600 border border-indigo-500/40 text-indigo-100 text-xs font-black uppercase tracking-widest rounded-xl transition-all cursor-pointer shadow-[0_0_15px_rgba(99,102,241,0.25)] flex items-center gap-2 active:scale-95 hover:scale-105"
+            className="fixed bottom-6 left-6 z-30 p-2.5 px-4 bg-indigo-700 hover:bg-indigo-600 border border-indigo-500/40 text-indigo-100 text-xs font-black uppercase tracking-widest rounded-xl transition-all cursor-pointer shadow-[0_0_15px_rgba(99,102,241,0.25)] flex items-center gap-2 active:scale-95 hover:scale-105"
           >
             📥 Install App
           </button>
@@ -2721,7 +2356,7 @@ export default function App() {
                   </button>
                 </div>
 
-                <div className="space-y-4 text-xs text-slate-350">
+                <div className="space-y-4 text-xs text-slate-300">
                   <p className="leading-relaxed">
                     To install this game on your iPhone/iPad, please follow these instructions:
                   </p>
@@ -2757,7 +2392,7 @@ export default function App() {
             <motion.div
               initial={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.8, ease: 'easeInOut' }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.25, ease: 'easeInOut' }}
               className="fixed inset-0 z-[200] flex flex-col items-center justify-center bg-slate-950/85 backdrop-blur-2xl animate-fade-in"
             >
               <div className="flex flex-col items-center gap-6 text-center select-none max-w-sm px-6">
@@ -2849,6 +2484,7 @@ export default function App() {
         />
         <MainMenuLeaveModal
           open={showLeaveModal}
+          unsaved={saveProblem !== null}
           onClose={() => setShowLeaveModal(false)}
           onConfirm={() => {
             setShowLeaveModal(false);
@@ -2861,7 +2497,7 @@ export default function App() {
           onCancel={() => setShowMobileControlEditor(false)}
           onSave={(layout) => {
             setMobileControlLayout(layout);
-            persistMobileControlLayout(window.localStorage, layout);
+            persistMobileControlLayout(preferences, layout);
             setShowMobileControlEditor(false);
           }}
         />
@@ -2883,47 +2519,19 @@ export default function App() {
       <div className={`absolute top-0 right-1/4 w-[600px] h-[400px] ${activeUiTheme.orbOneClass} rounded-full blur-[130px] pointer-events-none`} />
       <div className={`absolute bottom-10 left-1/4 w-[500px] h-[300px] ${activeUiTheme.orbTwoClass} rounded-full blur-[120px] pointer-events-none`} />
 
-      {/* FLOATING TOP-LEVEL SYSTEM HUD ALERT STATUS */}
-      <AnimatePresence>
-        {customNotification && (
-          <motion.div 
-            initial={{ opacity: 0, y: -40 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -40 }}
-            className="fixed top-18 inset-x-6 z-55 max-w-md mx-auto pointer-events-auto"
-          >
-            <div className={`p-4 rounded-xl border flex flex-col gap-1.5 shadow-[0_10px_35px_rgba(0,0,0,0.5)] backdrop-blur-md ${
-              customNotification.type === 'error' 
-                ? 'bg-red-950/90 border-red-500/40 text-red-100' 
-                : customNotification.type === 'success' 
-                  ? 'bg-emerald-950/90 border-emerald-500/40 text-emerald-100' 
-                  : 'bg-indigo-950/90 border-indigo-500/40 text-indigo-100'
-            }`}>
-              <div className="flex justify-between items-start">
-                <div className="flex items-center gap-2">
-                  <div className={`w-2 h-2 rounded-full ${customNotification.type === 'error' ? 'bg-red-400 animate-pulse' : 'bg-emerald-400'}`} />
-                  <span className="text-[10.5px] font-black uppercase tracking-widest font-sans">{customNotification.message}</span>
-                </div>
-              </div>
-              {customNotification.actionSolution && (
-                <p className="text-[10px] opacity-90 leading-relaxed bg-black/40 p-2 rounded-lg border border-white/5 font-mono uppercase mt-1">
-                  💡 <span className="text-amber-400 font-bold">ACHIEVE INSTRUCTION:</span> {customNotification.actionSolution}
-                </p>
-              )}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+
 
       {/* Top Main Navigation Header with Glass HUD styling */}
-      <header className={`border-b sticky top-0 z-40 backdrop-blur-md px-6 py-3 flex flex-col lg:flex-row justify-between items-center gap-4 shadow-xl transition-colors duration-300 ${activeUiTheme.headerClass}`}>
+      <header className={`game-header border-b sticky top-0 z-40 flex justify-between items-center gap-3 shadow-xl transition-colors duration-300 ${activeUiTheme.headerClass}`}>
         {/* Logo and Game System Title */}
         <div className="flex items-center gap-3">
           <button 
             onClick={handleReturnToMenu}
+            aria-label="Return to title"
+            title="Return to title"
             className="w-10 h-10 rounded-xl overflow-hidden shadow-[0_0_16px_rgba(251,191,36,0.5)] ring-1 ring-amber-400/30 hover:scale-105 active:scale-95 transition-all"
           >
-            <img src={gameLogoImg} alt="E" className="w-full h-full object-cover" />
+            <img src={gameLogoImg} alt="" className="w-full h-full object-cover" />
           </button>
           <div>
             <div className="flex items-center gap-1.5">
@@ -2934,33 +2542,21 @@ export default function App() {
                 v{GAME_VERSION} LIVE
               </span>
             </div>
-            <p className="text-[9px] text-slate-400 font-mono uppercase tracking-widest">Dawning Elements • RTS Action Core Engine</p>
+
           </div>
         </div>
 
-        {/* Global HUD Stats: Client Data, Active FPS, Live Latency */}
-        <div className="flex flex-row flex-nowrap overflow-x-auto scrollbar-none items-center justify-center lg:justify-start gap-1.5 md:gap-2.5 w-full lg:w-auto py-1 text-xs select-none">
+        {/* Player status and device save feedback */}
+        <div className="game-header__stats flex min-w-0 overflow-x-auto scrollbar-none items-center gap-2 py-1 text-xs select-none">
           
-          {/* Functional Dynamic FPS Display */}
-          <div className={`backdrop-blur-md px-1.5 py-1 md:px-3 md:py-1.5 rounded-lg border flex items-center gap-1 md:gap-2 shrink-0 ${activeUiTheme.pillClass}`}>
-            <span className="w-1 h-1 md:w-1.5 md:h-1.5 rounded-full bg-current animate-pulse"></span>
-            <span className="text-[9px] md:text-[10px] font-mono font-black tracking-wider uppercase">
-              FPS: {fps}
-            </span>
-          </div>
-
-          {/* Connection Latency Pill */}
-          <div className="bg-black/45 backdrop-blur-md px-1.5 py-1 md:px-3 md:py-1.5 rounded-lg border border-white/10 flex items-center gap-1 md:gap-2 shrink-0">
-            <div className="w-1 h-1 md:w-1.5 md:h-1.5 rounded-full bg-emerald-400"></div>
-            <span className="text-[9px] md:text-[10px] font-mono font-bold tracking-wider text-emerald-400 uppercase">
-              {latency}ms<span className="hidden md:inline"> Stable</span>
-            </span>
-          </div>
+          {activeScreen !== 'arena' && activeScreen !== 'dungeon' && !storyBattleActive && (
+            <MenuFrameRate pillClass={activeUiTheme.pillClass} />
+          )}
 
           {/* Player profile quick status */}
-          <div className={`hidden md:flex border px-3 py-1.5 rounded-lg flex-col items-start justify-center min-w-[145px] shrink-0 ${activeUiTheme.panelClass}`}>
+          <div className={`game-header__profile flex border px-2 py-1 rounded-lg flex-col items-start justify-center min-w-[132px] shrink-0 ${activeUiTheme.panelClass}`}>
             <div className="flex items-center gap-1.5 w-full justify-between">
-              <span className="text-[10px] font-bold tracking-tighter text-slate-300 uppercase">Eldric Thorne</span>
+              <span className="text-[10px] font-bold truncate max-w-32 text-slate-300 uppercase">{cloudAccount.profile?.username || 'Traveler'}</span>
               <div className="flex items-center gap-1">
                 <span className="bg-amber-400 text-slate-950 text-[8px] px-1 font-black rounded-sm leading-none h-3 flex items-center">LV.{saveState.playerLevel || 1}</span>
                 {devCheatsEnabled && (
@@ -2989,7 +2585,7 @@ export default function App() {
           <div data-reward-target="mora" className="flex items-center gap-1 md:gap-1.5 p-1 px-2 md:px-3 rounded-lg bg-black/40 border border-white/15 shrink-0">
             <Coins className="w-3.5 h-3.5 text-amber-400" />
             <span className="hidden md:inline text-slate-400 font-mono text-[10px] uppercase">Mora:</span>
-            <span className="font-black text-amber-305 font-mono text-[10px] md:text-[11px] text-amber-400">{saveState.mora.toLocaleString()}</span>
+            <span className="font-black font-mono text-[10px] md:text-[11px] text-amber-400">{saveState.mora.toLocaleString()}</span>
           </div>
 
           {/* Aether Gems */}
@@ -3008,10 +2604,11 @@ export default function App() {
               AetheriaAudioEngine.playClick();
             }}
             className={`p-1 md:p-1.5 px-2 md:px-3 border rounded-lg text-[9px] md:text-[10px] uppercase font-black tracking-wider transition-all active:scale-95 cursor-pointer flex items-center gap-1 shadow-md text-white font-sans shrink-0 ${activeUiTheme.panelClass}`}
+            aria-label="Settings Panel"
             title="Settings Panel"
           >
             <LayoutGrid className={`w-3.5 h-3.5 ${activeUiTheme.iconClass}`} />
-            <span className="hidden md:inline">Settings Panel</span>
+            <span className="hidden xl:inline">Settings</span>
           </button>
 
           {!isMobile && (
@@ -3030,20 +2627,17 @@ export default function App() {
       </header>
 
       {/* Primary Dashboard layout */}
-      <main className="flex-1 max-w-[1500px] w-full mx-auto p-4 md:p-6 grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
+      <main className="game-body flex-1 max-w-[1500px] w-full mx-auto grid grid-cols-1 lg:grid-cols-4 gap-5 items-start">
         
         {/* Primary screen container; Home expands across the full desktop grid. */}
-        <div className={`${activeScreen === 'home' ? 'lg:col-span-4' : 'lg:col-span-3'} space-y-6`}>
+        <div className={`${activeScreen === 'home' ? 'lg:col-span-4' : 'lg:col-span-3'} game-column min-w-0 space-y-4`}>
           
           {/* Main Action tab selectors */}
-          <div className={`menu-tab-rail flex md:flex-wrap overflow-x-auto md:overflow-x-visible whitespace-nowrap md:whitespace-normal scrollbar-custom-tabs backdrop-blur-md border p-2 rounded-xl w-full gap-1 ${activeUiTheme.panelClass}`}>
+          <nav aria-label="Game screens" className={`game-tabs menu-tab-rail flex overflow-x-auto scrollbar-custom-tabs border rounded-lg w-full ${activeUiTheme.panelClass}`}>
             <SlidingTabMarker selection={activeScreen} />
             <button
-              onClick={() => {
-                navigateWithTransition('home');
-                AetheriaAudioEngine.playClick();
-              }}
-              className={`p-2 px-1.5 text-[10.5px] md:text-xs md:p-2.5 md:px-5 font-black rounded-lg uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shrink-0 md:flex-initial cursor-pointer ${
+              onClick={() => navigateWithTransition('home')}
+              className={`game-tab ${
                 activeScreen === 'home'
                   ? activeUiTheme.activeNavClass
                   : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
@@ -3051,16 +2645,13 @@ export default function App() {
               id="dash_screen_home"
               aria-current={activeScreen === 'home' ? 'page' : undefined}
             >
-              <Compass className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'home' ? 'text-slate-955' : 'text-cyan-400 animate-pulse'}`} />
+              <Compass className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'home' ? 'text-current' : 'text-cyan-400'}`} />
               <span>Home</span>
             </button>
 
             <button
-              onClick={() => {
-                navigateWithTransition('story');
-                AetheriaAudioEngine.playClick();
-              }}
-              className={`p-2 px-1.5 text-[10.5px] md:text-xs md:p-2.5 md:px-5 font-black rounded-lg uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shrink-0 md:flex-initial cursor-pointer ${
+              onClick={() => navigateWithTransition('story')}
+              className={`game-tab ${
                 activeScreen === 'story'
                   ? `${activeUiTheme.activeNavClass} font-black`
                   : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 font-black'
@@ -3068,17 +2659,14 @@ export default function App() {
               id="dash_screen_story"
               aria-current={activeScreen === 'story' ? 'page' : undefined}
             >
-              <BookOpen className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'story' ? 'text-slate-955' : 'text-emerald-400 animate-pulse'}`} />
+              <BookOpen className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'story' ? 'text-current' : 'text-emerald-400'}`} />
               <span className="hidden md:inline">Story Campaign</span>
               <span className="md:hidden">Story</span>
             </button>
 
             <button
-              onClick={() => {
-                navigateWithTransition('arena');
-                AetheriaAudioEngine.playClick();
-              }}
-              className={`p-2 px-1.5 text-[10.5px] md:text-xs md:p-2.5 md:px-5 font-black rounded-lg uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shrink-0 md:flex-initial cursor-pointer ${
+              onClick={() => navigateWithTransition('arena')}
+              className={`game-tab ${
                 activeScreen === 'arena'
                   ? `${activeUiTheme.activeNavClass} font-black`
                   : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 font-black'
@@ -3086,7 +2674,7 @@ export default function App() {
               id="dash_screen_arena"
               aria-current={activeScreen === 'arena' ? 'page' : undefined}
             >
-              <Sword className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'arena' ? 'text-slate-955' : 'text-rose-400 animate-pulse'}`} />
+              <Sword className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'arena' ? 'text-current' : 'text-rose-400'}`} />
               <span className="hidden md:inline">{t('combat_arena', language)}</span>
               <span className="md:hidden">Arena</span>
             </button>
@@ -3095,7 +2683,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleNavigateToDungeon}
-                className="relative p-2 px-1.5 text-[10.5px] md:text-xs md:p-2.5 md:px-5 font-black rounded-lg uppercase tracking-wider transition-all cursor-pointer bg-slate-900/30 border border-slate-800/80 text-slate-500 hover:bg-slate-900/45 flex flex-col md:flex-row items-center justify-center gap-1.5 shrink-0 md:flex-initial"
+                className="game-tab game-tab--locked"
                 title={`Unlocks at Player Level 10 (Current: Level ${saveState.playerLevel || 1}/10)`}
               >
                 <div className="flex items-center gap-1.5">
@@ -3103,15 +2691,12 @@ export default function App() {
                   <span className="hidden md:inline">{t('rogue_ruins', language)}</span>
                   <span className="md:hidden">Rogue</span>
                 </div>
-                {/* Lock icon/overlay text */}
-                <span className="absolute -bottom-2 bg-slate-950/95 border border-red-500/20 text-red-400 text-[6px] font-mono px-1.5 py-0.5 rounded uppercase tracking-tighter whitespace-nowrap z-10 scale-90">
-                  Unlocks at Player Level 10
-                </span>
+                <span className="game-tab__unlock">Lv. 10</span>
               </button>
             ) : (
               <button
                 onClick={handleNavigateToDungeon}
-                className={`p-2 px-1.5 text-[10.5px] md:text-xs md:p-2.5 md:px-5 font-black rounded-lg uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shrink-0 md:flex-initial cursor-pointer ${
+                className={`game-tab ${
                   activeScreen === 'dungeon'
                     ? `${activeUiTheme.activeNavClass} font-black`
                     : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 font-black'
@@ -3119,7 +2704,7 @@ export default function App() {
                 id="dash_screen_dungeon"
                 aria-current={activeScreen === 'dungeon' ? 'page' : undefined}
               >
-                <Landmark className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'dungeon' ? 'text-slate-955' : 'text-violet-400 animate-pulse'}`} />
+                <Landmark className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'dungeon' ? 'text-current' : 'text-violet-400'}`} />
                 <span className="hidden md:inline">{t('rogue_ruins', language)}</span>
                 <span className="md:hidden">Rogue</span>
               </button>
@@ -3129,23 +2714,20 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleNavigateToWish}
-                className="relative p-2 px-1.5 text-[10.5px] md:text-xs md:p-2.5 md:px-5 font-black rounded-lg uppercase tracking-wider transition-all cursor-pointer bg-slate-900/30 border border-slate-800/80 text-slate-500 hover:bg-slate-900/45 flex flex-col md:flex-row items-center justify-center gap-1.5 shrink-0 md:flex-initial"
+                className="game-tab game-tab--locked"
                 title={`Unlocks at Player Level 5 (Current: Level ${saveState.playerLevel || 1}/5)`}
               >
                 <div className="flex items-center gap-1.5">
                   <Lock className="w-3.5 h-3.5 shrink-0 text-red-500/70" />
                   <span className="hidden md:inline">{t('celestial_summons', language)}</span>
-                  <span className="md:hidden">Wish</span>
+                  <span className="md:hidden">Summon</span>
                 </div>
-                {/* Lock icon/overlay text */}
-                <span className="absolute -bottom-2 bg-slate-950/95 border border-red-500/20 text-red-400 text-[6px] font-mono px-1.5 py-0.5 rounded uppercase tracking-tighter whitespace-nowrap z-10 scale-90">
-                  Unlocks at Player Level 5
-                </span>
+                <span className="game-tab__unlock">Lv. 5</span>
               </button>
             ) : (
               <button
                 onClick={handleNavigateToWish}
-                className={`p-2 px-1.5 text-[10.5px] md:text-xs md:p-2.5 md:px-5 font-black rounded-lg uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shrink-0 md:flex-initial cursor-pointer ${
+                className={`game-tab ${
                   activeScreen === 'wish'
                     ? `${activeUiTheme.activeNavClass} font-black`
                     : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 font-black'
@@ -3153,19 +2735,16 @@ export default function App() {
                 id="dash_screen_wish"
                 aria-current={activeScreen === 'wish' ? 'page' : undefined}
               >
-                <Sparkles className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'wish' ? 'text-slate-955' : 'text-amber-400 animate-pulse'}`} />
+                <Sparkles className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'wish' ? 'text-current' : 'text-amber-400'}`} />
                 <span className="hidden md:inline">{t('celestial_summons', language)}</span>
-                <span className="md:hidden">Wish</span>
+                <span className="md:hidden">Summon</span>
               </button>
             )}
 
             <button
               data-reward-target="forge"
-              onClick={() => {
-                navigateWithTransition('inventory');
-                AetheriaAudioEngine.playClick();
-              }}
-              className={`p-2 px-1.5 text-[10.5px] md:text-xs md:p-2.5 md:px-5 font-black rounded-lg uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shrink-0 md:flex-initial cursor-pointer ${
+              onClick={() => navigateWithTransition('inventory')}
+              className={`game-tab ${
                 activeScreen === 'inventory'
                   ? `${activeUiTheme.activeNavClass} font-black`
                   : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
@@ -3173,17 +2752,14 @@ export default function App() {
               id="dash_screen_inventory"
               aria-current={activeScreen === 'inventory' ? 'page' : undefined}
             >
-              <Hammer className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'inventory' ? 'text-slate-955' : 'text-orange-400 animate-pulse'}`} />
+              <Hammer className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'inventory' ? 'text-current' : 'text-orange-400'}`} />
               <span className="hidden md:inline">{t('forge_ascension', language)}</span>
               <span className="md:hidden">Forge</span>
             </button>
 
             <button
-              onClick={() => {
-                navigateWithTransition('quest');
-                AetheriaAudioEngine.playClick();
-              }}
-              className={`p-2 px-1.5 text-[10.5px] md:text-xs md:p-2.5 md:px-5 font-black rounded-lg uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shrink-0 md:flex-initial cursor-pointer ${
+              onClick={() => navigateWithTransition('quest')}
+              className={`game-tab ${
                 activeScreen === 'quest'
                   ? `${activeUiTheme.activeNavClass} font-black`
                   : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 font-black'
@@ -3191,17 +2767,14 @@ export default function App() {
               id="dash_screen_quest"
               aria-current={activeScreen === 'quest' ? 'page' : undefined}
             >
-              <Trophy className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'quest' ? 'text-slate-955' : 'text-yellow-400 animate-pulse'}`} />
+              <Trophy className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'quest' ? 'text-current' : 'text-yellow-400'}`} />
               <span className="hidden md:inline">{t('quest_log', language)}</span>
               <span className="md:hidden">Quest</span>
             </button>
 
             <button
-              onClick={() => {
-                navigateWithTransition('party');
-                AetheriaAudioEngine.playClick();
-              }}
-              className={`p-2 px-1.5 text-[10.5px] md:text-xs md:p-2.5 md:px-5 font-black rounded-lg uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shrink-0 md:flex-initial cursor-pointer ${
+              onClick={() => navigateWithTransition('party')}
+              className={`game-tab ${
                 activeScreen === 'party'
                   ? `${activeUiTheme.activeNavClass} font-black`
                   : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 font-black'
@@ -3209,7 +2782,7 @@ export default function App() {
               id="dash_screen_party"
               aria-current={activeScreen === 'party' ? 'page' : undefined}
             >
-              <Users className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'party' ? 'text-slate-955' : 'text-blue-400 animate-pulse'}`} />
+              <Users className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'party' ? 'text-current' : 'text-blue-400'}`} />
               <span className="hidden md:inline">{t('party_setup', language)}</span>
               <span className="md:hidden">Party</span>
             </button>
@@ -3218,14 +2791,13 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
-                  AetheriaAudioEngine.playClick();
                   showInGameAlert(
                     "Reach Player Level 5 to unlock the Gems Shop.",
                     `Progress: Level ${saveState.playerLevel || 1} / 5`,
                     "error"
                   );
                 }}
-                className="relative p-2 px-1.5 text-[10.5px] md:text-xs md:p-2.5 md:px-5 font-black rounded-lg uppercase tracking-wider transition-all cursor-pointer bg-slate-900/30 border border-slate-800/80 text-slate-500 hover:bg-slate-900/40 hover:text-slate-455 flex flex-col md:flex-row items-center justify-center gap-1.5 shrink-0 md:flex-initial"
+                className="game-tab game-tab--locked"
                 title={`Unlocks at Player Level 5 (Current: Level ${saveState.playerLevel || 1}/5)`}
               >
                 <div className="flex items-center gap-1.5">
@@ -3233,17 +2805,12 @@ export default function App() {
                   <span className="hidden md:inline">Gems Shop</span>
                   <span className="md:hidden">Shop</span>
                 </div>
-                <span className="absolute -bottom-2 bg-slate-950/95 border border-red-500/20 text-red-400 text-[6px] font-mono px-1.5 py-0.5 rounded uppercase tracking-tighter whitespace-nowrap z-10 scale-90">
-                  Unlocks at Player Level 5
-                </span>
+                <span className="game-tab__unlock">Lv. 5</span>
               </button>
             ) : (
               <button
-                onClick={() => {
-                  navigateWithTransition('shop');
-                  AetheriaAudioEngine.playClick();
-                }}
-                className={`p-2 px-1.5 text-[10.5px] md:text-xs md:p-2.5 md:px-5 font-black rounded-lg uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shrink-0 md:flex-initial cursor-pointer ${
+                onClick={() => navigateWithTransition('shop')}
+                className={`game-tab ${
                   activeScreen === 'shop'
                     ? `${activeUiTheme.activeNavClass} font-black`
                     : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 font-black'
@@ -3251,17 +2818,14 @@ export default function App() {
                 id="dash_screen_shop"
                 aria-current={activeScreen === 'shop' ? 'page' : undefined}
               >
-                <Coins className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'shop' ? 'text-slate-955' : 'text-teal-400 animate-pulse'}`} />
+                <Coins className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'shop' ? 'text-current' : 'text-teal-400'}`} />
                 <span className="hidden md:inline">Gems Shop</span>
                 <span className="md:hidden">Shop</span>
               </button>
             )}
             <button
-              onClick={() => {
-                navigateWithTransition('wiki');
-                AetheriaAudioEngine.playClick();
-              }}
-              className={`p-2 px-1.5 text-[10.5px] md:text-xs md:p-2.5 md:px-5 font-black rounded-lg uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shrink-0 md:flex-initial cursor-pointer ${
+              onClick={() => navigateWithTransition('wiki')}
+              className={`game-tab ${
                 activeScreen === 'wiki'
                   ? activeUiTheme.activeNavClass
                   : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
@@ -3269,11 +2833,11 @@ export default function App() {
               id="dash_screen_wiki"
               aria-current={activeScreen === 'wiki' ? 'page' : undefined}
             >
-              <BookOpen className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'wiki' ? 'text-slate-955' : 'text-fuchsia-400 animate-pulse'}`} />
+              <BookOpen className={`w-3.5 h-3.5 shrink-0 ${activeScreen === 'wiki' ? 'text-current' : 'text-fuchsia-400'}`} />
               <span className="hidden md:inline">{t('lore_wiki', language)}</span>
               <span className="md:hidden">Wiki</span>
             </button>
-          </div>
+          </nav>
 
           {/* Actual screens swap frame */}
           <div className="flex-1 justify-between flex flex-col">
@@ -3282,26 +2846,29 @@ export default function App() {
               <AnimatePresence mode="wait">
               {activeScreen === 'home' && (
                 <GameHome
-                  partyMembers={PLAYABLE_CHARACTERS
-                    .filter(character => saveState.partyIds.includes(character.id))
+                  greeting={`Welcome back, ${cloudAccount.profile?.username || 'Traveler'}.`}
+                  storyProgress={saveState.storyProgress}
+                  partyMembers={saveState.partyIds
+                    .map(id => PLAYABLE_CHARACTERS.find(character => character.id === id))
+                    .filter(character => character !== undefined)
                     .map(character => ({
                       id: character.id,
                       name: character.name,
                       element: character.element,
                       level: saveState.characterLevels[character.id] || 1,
-                      avatarPlaceholder: character.avatarPlaceholder,
+
                     }))}
                   readyQuestCount={saveState.activeQuests.filter(quest => quest.completed).length}
                   unlockedPortraits={saveState.characterPortraits || {}}
                   isDungeonLocked={isDungeonLocked}
                   isWishLocked={isWishLocked}
-                  onStory={() => { navigateWithTransition('story'); AetheriaAudioEngine.playClick(); }}
-                  onArena={() => { navigateWithTransition('arena'); AetheriaAudioEngine.playClick(); }}
+                  onStory={() => navigateWithTransition('story', { onCovered: () => setHomeShortcut('stage') })}
+                  onArena={() => navigateWithTransition('arena')}
                   onRogue={handleNavigateToDungeon}
-                  onParty={() => { navigateWithTransition('party'); AetheriaAudioEngine.playClick(); }}
+                  onParty={() => navigateWithTransition('party')}
                   onWish={handleNavigateToWish}
-                  onForge={() => { navigateWithTransition('inventory'); AetheriaAudioEngine.playClick(); }}
-                  onQuest={() => { navigateWithTransition('quest'); AetheriaAudioEngine.playClick(); }}
+                  onForge={() => navigateWithTransition('inventory')}
+                  onQuest={() => navigateWithTransition('quest', { onCovered: () => setHomeShortcut('rewards') })}
                 />
               )}
               {activeScreen === 'shop' && (
@@ -3347,12 +2914,12 @@ export default function App() {
 
               {activeScreen === 'arena' && (
                 <motion.div
-                  initial={{ opacity: 0, scale: 0.98 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.98 }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
                   transition={{ duration: 0.15 }}
                   key="arena_scr"
-                  className={isMobile ? "fixed inset-0 z-50 w-screen h-screen bg-slate-950 overflow-hidden flex flex-col min-h-0" : ""}
+                  className="fixed inset-0 z-50 overflow-hidden bg-slate-950"
                 >
                   <CombatArena 
                     partyIds={saveState.partyIds}
@@ -3420,22 +2987,11 @@ export default function App() {
                   className="w-full shrink-0"
                 >
                   <RogueDungeon
-                    partyIds={saveState.partyIds}
-                    ownedCharacterIds={saveState.unlockedCharacterIds || []}
-                    characterLevels={saveState.characterLevels}
-                    characterEquippedWeapon={saveState.characterEquippedWeapon}
-                    inventoryWeapons={saveState.inventoryWeapons}
-                    inventoryArtifacts={saveState.inventoryArtifacts || []}
-                    characterEquippedArtifacts={saveState.characterEquippedArtifacts || {}}
-                    characterPortraits={saveState.characterPortraits || {}}
-                    onEarnRewards={(gems, mora, exp) => handleModifyCurrencies(gems, mora, exp)}
-                    onIncrementStat={(pk, val) => handleIncrementStat(pk, val)}
-                    deepestRoom={saveState.stats.highScoreRogueRoom || 0}
-                    fastestClearSecs={saveState.stats.fastestRogueClearSecs}
-                    onCompleteRun={handleCompleteRogueRun}
+                    saveState={saveState}
+                    onUpdateRun={triggerSaveUpdate}
+                    onRoomPaid={handleRogueRoomPaid}
                     onBackToMenu={() => navigateWithTransition('home')}
                     onExitToWiki={() => navigateWithTransition('home')}
-                    onAddItems={(itemType, amount) => handleAddItems(itemType, amount, false)}
                     devCheatsEnabled={devCheatsEnabled}
                     playerLevel={saveState.playerLevel || 1}
                     screenShakeEnabled={screenShakeEnabled}
@@ -3524,6 +3080,7 @@ export default function App() {
                     onLockArtifact={handleLockArtifact}
                     onDeleteArtifact={handleDeleteArtifact}
                     onAwardArtifacts={handleAwardArtifacts}
+                    fusionReservedIds={getSavedBuildArtifactIds(saveState.savedTeamBuilds)}
                     onFuseArtifacts={handleFuseArtifacts}
                     lowGraphics={isMobile}
                   />
@@ -3539,6 +3096,7 @@ export default function App() {
                   key="quest_scr"
                 >
                   <SquadronQuestLedger
+                    prioritizeRewards={homeShortcut === 'rewards'}
                     activeQuests={saveState.activeQuests}
                     completedQuestIds={saveState.completedQuestIds}
                     onClaimQuestReward={claimQuestReward}
@@ -3598,7 +3156,7 @@ export default function App() {
                         <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest block font-mono">Filter by Element:</span>
                         <div className="flex flex-wrap gap-1.5">
                           {['All', 'Pyro', 'Hydro', 'Cryo', 'Electro', 'Anemo', 'Geo', 'Dendro'].map((el) => {
-                            let colorClass = 'bg-slate-900/50 border-white/5 text-slate-450 hover:bg-slate-800 hover:text-slate-200';
+                            let colorClass = 'bg-slate-900/50 border-white/5 text-slate-400 hover:bg-slate-800 hover:text-slate-200';
                             if (partyElementFilter === el) {
                               if (el === 'All') colorClass = 'bg-indigo-500/80 border-indigo-400 text-white shadow-[0_0_12px_rgba(99,102,241,0.35)]';
                               else if (el === 'Pyro') colorClass = 'bg-red-950/80 border-red-500 text-red-400 shadow-[0_0_12px_rgba(239,68,68,0.35)]';
@@ -3642,7 +3200,7 @@ export default function App() {
                                 className={`px-3 py-1.5 text-[10px] font-black uppercase rounded-lg border transition-all cursor-pointer select-none active:scale-95 ${
                                   isSelected 
                                     ? 'bg-amber-400/90 border-amber-300 text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.35)]' 
-                                    : 'bg-slate-900/50 border-white/5 text-slate-450 hover:bg-slate-800 hover:text-slate-200'
+                                    : 'bg-slate-900/50 border-white/5 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
                                 }`}
                               >
                                 {wp}
@@ -3663,7 +3221,7 @@ export default function App() {
                             { value: 3, label: '3★' }
                           ].map((item) => {
                             const isSelected = partyRarityFilter === item.value;
-                            let colorClass = 'bg-slate-900/50 border-white/5 text-slate-450 hover:bg-slate-800 hover:text-slate-200';
+                            let colorClass = 'bg-slate-900/50 border-white/5 text-slate-400 hover:bg-slate-800 hover:text-slate-200';
                             if (isSelected) {
                               if (item.value === 'All') colorClass = 'bg-indigo-500/80 border-indigo-400 text-white shadow-[0_0_12px_rgba(99,102,241,0.35)]';
                               else if (item.value === 5) colorClass = 'bg-amber-950/80 border-amber-500 text-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.35)]';
@@ -3760,7 +3318,7 @@ export default function App() {
                             ))}
                           </div>
                         ) : (
-                          <div className="text-[10px] text-slate-450 italic font-mono uppercase bg-black/20 p-3 rounded-lg border border-white/5 select-none">
+                          <div className="text-[10px] text-slate-400 italic font-mono uppercase bg-black/20 p-3 rounded-lg border border-white/5 select-none">
                             No active resonances. Deploy 2 heroes of the same element or 4 unique elements to unlock team bonus matrix.
                           </div>
                         )}
@@ -3790,7 +3348,7 @@ export default function App() {
                             ))}
                           </div>
                         ) : (
-                          <div className="text-[10px] text-slate-455 italic font-mono uppercase bg-black/20 p-3 rounded-lg border border-white/5 select-none">
+                          <div className="text-[10px] text-slate-400 italic font-mono uppercase bg-black/20 p-3 rounded-lg border border-white/5 select-none">
                             No active artifact set effects on deployed heroes. Equip 2 or 4 artifacts of the same set in Roster &rarr; Artifacts to activate.
                           </div>
                         )}
@@ -3873,7 +3431,7 @@ export default function App() {
                               { name: 'Enduring Rock (2 Geo)', desc: '+15% Shield Strength and +15% DMG when shielded.', element: 'Geo', color: 'border-amber-500/20 text-amber-400 bg-amber-500/5' },
                               { name: 'Impetuous Winds (2 Anemo)', desc: '+15% Move Speed and -15% Skill cooldown.', element: 'Anemo', color: 'border-emerald-500/20 text-emerald-400 bg-emerald-500/5' },
                               { name: 'Sprawling Greenery (2 Dendro)', desc: '+50 Elemental Mastery.', element: 'Dendro', color: 'border-green-500/20 text-green-400 bg-green-500/5' },
-                              { name: 'Protective Canopy (4 Unique)', desc: '+15% All Elemental/Physical DMG.', element: 'Unique', color: 'border-slate-550/20 text-slate-350 bg-slate-800/10' }
+                              { name: 'Protective Canopy (4 Unique)', desc: '+15% All Elemental/Physical DMG.', element: 'Unique', color: 'border-slate-500/20 text-slate-300 bg-slate-800/10' }
                             ].map(res => (
                               <div key={res.name} className={`p-3 rounded-xl border ${res.color} text-left font-mono flex flex-col justify-between shadow-sm`}>
                                 <div className="text-[10px] font-black uppercase tracking-tight">
@@ -4150,6 +3708,7 @@ export default function App() {
                   key="story_scr"
                 >
                   <StoryMode
+                    continueCampaign={homeShortcut === 'stage'}
                     saveState={saveState}
                     onModifyCurrencies={handleModifyCurrencies}
                     onAddItems={handleAddItems}
@@ -4168,7 +3727,7 @@ export default function App() {
         </div>
 
         {/* Right Side Column: Quest Tracker and stats summary (takes 1 cell) */}
-        {!isMobile && activeScreen !== 'home' && (
+        {!isMobile && activeScreen !== 'home' && activeScreen !== 'arena' && !storyBattleActive && (
           <div className="space-y-6">
           
           {/* Squadron Quest Ledger Sidebar Layout */}
@@ -4306,11 +3865,8 @@ export default function App() {
 
       </main>
 
-      <footer className="bg-slate-950 border-t border-slate-900 py-6 text-center text-[11px] text-slate-600 mt-12">
-        <p>© 2026 Aetheria AAA Game Development Studio. All specs, modules, and engine variables fully configured.</p>
-        <p className="mt-1 leading-relaxed max-w-xl mx-auto px-4 opacity-50 font-mono uppercase tracking-wide text-[9px]">
-          Actively simulating Unity Dots & UNREAL 5 elements on custom canvas buffers. Designed relative to high frame matrices and core response loops.
-        </p>
+      <footer className="mt-auto py-5 text-center text-xs text-slate-400">
+        Elemental Battleground
       </footer>
 
       <InGameSettingsModal
@@ -4338,7 +3894,7 @@ export default function App() {
           setShowPlayerStatsOverlay(true);
         }}
         onToggleMuteSfx={() => {
-          setMuteSfx(!muteSfx);
+          AetheriaAudioEngine.setMute(!muteSfx);
           AetheriaAudioEngine.playClick();
         }}
         onBgmVolumeChange={(value) => {
@@ -4376,11 +3932,11 @@ export default function App() {
         }}
         onFpsLimitChange={(limit) => {
           setFpsLimit(limit);
-          localStorage.setItem('rpg_fps_limit', limit);
+          preferences.setItem('rpg_fps_limit', limit);
         }}
         onLanguageChange={(nextLanguage) => {
           setLanguage(nextLanguage);
-          localStorage.setItem('rpg_language', nextLanguage);
+          preferences.setItem('rpg_language', nextLanguage);
         }}
         onOpenLoginRewards={() => {
           setShowSettingsModal(false);
@@ -4395,16 +3951,18 @@ export default function App() {
         open={showPlayerStatsOverlay}
         activeUiTheme={activeUiTheme}
         stats={[
-          { label: 'Reactions Achieved', value: saveState.stats.reactionsTriggered || 0, color: 'text-sky-450 text-sky-400' },
-          { label: 'Highest Story Unlocked', value: `Stage ${saveState.storyProgress?.currentStage || '1-1'}`, color: 'text-indigo-400 font-extrabold' },
+          { label: 'Reactions Achieved', value: saveState.stats.reactionsTriggered || 0, color: 'text-sky-400' },
+          { label: 'Highest Story Unlocked', value: `Stage ${getCampaignResume(saveState.storyProgress?.completedStages).stageId}`, color: 'text-indigo-400 font-extrabold' },
           { label: 'Summons Performed', value: saveState.stats.totalPulls || 0, color: 'text-amber-500 font-bold' },
-          { label: 'Characters Owned', value: `${(saveState.unlockedCharacterIds || []).length} / ${PLAYABLE_CHARACTERS.length}`, color: 'text-emerald-450 text-emerald-450' },
+          { label: 'Characters Owned', value: `${(saveState.unlockedCharacterIds || []).length} / ${PLAYABLE_CHARACTERS.length}`, color: 'text-emerald-400' },
           { label: 'Weapons Owned', value: (saveState.inventoryWeapons || []).length, color: 'text-pink-400' },
           { label: 'Play Time', value: formatPlayTime(displayPlayTime), color: 'text-slate-200' },
           { label: 'Adventure Level', value: `LV.${saveState.playerLevel || 1}`, color: 'text-indigo-400 font-black' },
           { label: 'Total Mora Earned', value: `🪙 ${(saveState.stats.totalMoraEarned || 0).toLocaleString()}`, color: 'text-yellow-500 font-extrabold' },
           { label: 'Total Gems Earned', value: `💎 ${(saveState.stats.totalGemsEarned || 0).toLocaleString()}`, color: 'text-cyan-400 font-bold' },
-          { label: 'Highest Wave Beaten', value: saveState.stats.highScoreWave || 1, color: 'text-amber-400 font-extrabold' },
+          { label: 'Highest Arena Wave Reached', value: saveState.stats.highScoreWave || 1, color: 'text-amber-400 font-extrabold' },
+          { label: 'Best Arena Score', value: (saveState.stats.highScorePoints || 0).toLocaleString(), color: 'text-cyan-300' },
+          { label: 'Highest Grind Wave Reached', value: saveState.stats.highScoreArtifactWave || 1, color: 'text-amber-300' },
           { label: 'Highest Room Cleared', value: `Room ${saveState.stats.highScoreRogueRoom || 0}`, color: 'text-purple-400' },
           { label: 'Longest Login Streak', value: `${saveState.stats.longestLoginStreak || 1} Days`, color: 'text-emerald-400' },
           { label: 'Current Login Streak', value: `${saveState.stats.currentLoginStreak || 1} Days`, color: 'text-emerald-500' }
@@ -4465,7 +4023,9 @@ export default function App() {
               storyIsCharacterStory={storyBattleConfig.isCharStory}
               storyCharacterName={PLAYABLE_CHARACTERS.find(c => c.id === storyBattleConfig.charId)?.name}
               storyAct={storyBattleConfig.act}
-              storyBestClearSecs={saveState.storyProgress?.fastestClearTimes?.[storyBattleConfig.stageId]}
+              storyBestClearSecs={storyBattleConfig.lastBest}
+              storyPayout={storyBattleConfig.payout}
+              onStoryVictory={handleStoryVictory}
               storyChoiceSelections={storyBattleConfig.choiceSelections}
               isHardMode={storyBattleConfig.isHardMode}
               saveState={saveState}
@@ -4496,7 +4056,7 @@ export default function App() {
 
       {/* Developer Mode Active floating badge */}
       {devCheatsEnabled && (
-        <div className="fixed bottom-4 right-4 z-50 bg-orange-500 text-slate-955 font-black font-mono text-[9px] uppercase tracking-wider px-3 py-1.5 rounded-lg border border-orange-300 shadow-[0_0_15px_rgba(249,115,22,0.6)] flex items-center gap-1.5 select-none animate-pulse">
+        <div className="fixed bottom-4 right-4 z-50 bg-orange-500 text-slate-950 font-black font-mono text-[9px] uppercase tracking-wider px-3 py-1.5 rounded-lg border border-orange-300 shadow-[0_0_15px_rgba(249,115,22,0.6)] flex items-center gap-1.5 select-none animate-pulse">
           <span>🛠️</span>
           <span>Developer Mode Active</span>
         </div>
@@ -4507,7 +4067,7 @@ export default function App() {
         onCancel={() => setShowMobileControlEditor(false)}
         onSave={(layout) => {
           setMobileControlLayout(layout);
-          persistMobileControlLayout(window.localStorage, layout);
+          persistMobileControlLayout(preferences, layout);
           setShowMobileControlEditor(false);
         }}
       />

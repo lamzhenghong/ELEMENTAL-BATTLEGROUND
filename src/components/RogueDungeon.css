@@ -1,0 +1,154 @@
+#dungeon_welcome_card, #dungeon_run_container {
+  --ruins-art: url('../../assets/story/chapter-4-gloamvault.jpg');
+  display: grid;
+  gap: 20px;
+  color: #eaf1ff;
+  border-radius: 8px;
+  background: #070c15;
+}
+#dungeon_welcome_card {
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 31%);
+  align-items: center;
+  min-height: 400px;
+  padding: 32px;
+  border: 1px solid #3a344e;
+  background: linear-gradient(90deg, #050914ef, #080c1680 61%, #06081280), var(--ruins-art) center / cover;
+}
+.ruins-label, #dungeon_welcome_card :is(h4, span), #dungeon_run_container h3 {
+  font: 700 12px/1.35 monospace;
+  color: #b9d7f7;
+  text-transform: uppercase;
+}
+#dungeon_welcome_card .ruins-label { color: #ffd66c; }
+#dungeon_welcome_card h3 { font: 700 42px/1.1 Georgia, serif; margin: 8px 0; }
+#dungeon_welcome_card p { color: #d0d8e5; font-size: 14px; max-width: 44ch; }
+#dungeon_welcome_card dl { display: flex; flex-wrap: wrap; gap: 12px 26px; margin: 28px 0; }
+#dungeon_welcome_card dt, #dungeon_welcome_card aside p {
+  display: flex; gap: 6px; align-items: center; color: #c2d3ea; font-size: 12px; font-weight: 700;
+}
+#dungeon_welcome_card dt svg { width: 15px; height: 15px; color: #78e7ff; }
+#dungeon_welcome_card dd { color: white; font-weight: 700; margin-top: 3px; }
+#dungeon_welcome_card aside { padding: 18px; background: #060b16e8; border-top: 2px solid #77e7ff; }
+#dungeon_welcome_card aside > div, #dungeon_welcome_card h4 {
+  display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700;
+  border-bottom: 1px solid #283141; padding: 12px 0;
+}
+#dungeon_welcome_card aside svg { flex-shrink: 0; }
+#dungeon_welcome_card aside span { margin-left: auto; color: #8beaff; }
+#dungeon_welcome_card aside p { color: #ffdb82; padding-top: 12px; }
+.ruins-cta { display: flex; flex-wrap: wrap; gap: 8px; }
+.ruins-cta button, .ruins-status button {
+  display: flex; justify-content: center; align-items: center; gap: 8px;
+  min-height: 44px; padding: 8px 16px; font-size: 12px; text-transform: uppercase;
+  font-weight: 800; background: #0d1422; border: 1px solid #334053; border-radius: 5px;
+  cursor: pointer;
+}
+.ruins-cta button:first-child { color: #011421; background: #66e2ff; border-color: #9af1ff; }
+.ruins-cta button:disabled { opacity: .55; cursor: not-allowed; }
+.ruins-cta button:enabled:hover { border-color: white; }
+#dungeon_run_container {
+  grid-template-columns: minmax(232px, 30%) minmax(0, 1fr);
+  gap: 0;
+  border: 1px solid #202d42;
+}
+.ruins-status, .ruins-path { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.ruins-status { padding: 18px; border-right: 1px solid #202d42; }
+#dungeon_run_container h3 { display: flex; justify-content: space-between; }
+#dungeon_run_container h3 span { color: #77ebff; }
+.ruins-roster { display: grid; gap: 12px; }
+.ruins-hero {
+  display: grid; align-items: center; gap: 6px; grid-template-columns: auto 1fr auto auto;
+  font: 700 11px/1.35 monospace; color: #b9cde6;
+}
+.ruins-hero b { color: #f0f4ff; font: 700 14px/1.2 "Space Grotesk", sans-serif; }
+.ruins-hero > div { grid-column: 1 / -1; background: #192232; height: 4px; }
+.ruins-hero i { display: block; height: 100%; background: #30d6a0; }
+.ruins-hero[data-fallen=true] span { color: #ffa0ac; }
+.ruins-hero span:last-of-type { display: flex; align-items: center; color: #ffcf60; }
+.ruins-blessings { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: #c4aeff; }
+.ruins-status button { margin-top: auto; font-size: 11px; color: #fba7b1; background: transparent; border-color: #5c2938; }
+.ruins-status button:hover { background: #431d28; }
+.ruins-path { gap: 0; }
+.ruins-map { padding: 16px 18px; border-bottom: 1px solid #202d42; }
+.ruins-map ol { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
+.ruins-map li {
+  position: relative; display: grid; place-items: center; width: 10%; color: #91a4c0;
+}
+.ruins-map li:not(:last-child)::after {
+  content: ""; position: absolute; width: calc(100% - 30px); top: 50%; left: calc(50% + 15px); height: 1px; background: #24314a;
+}
+.ruins-map li[data-type="rest"] { color: #60deb7; }
+.ruins-map li[data-type="elite"] { color: #deb1ff; }
+.ruins-map li[data-type="boss"] { color: #ff9775; }
+.ruins-map svg { border: 1px solid #28364b; border-radius: 50%; width: min(100%, 30px); height: auto; padding: 5px; }
+.ruins-map li[data-cleared=true] svg { border-color: #0d755b; color: #30d6a0; }
+.ruins-map li[aria-current] svg { color: #06151f; background: #71e5ff; border-color: #cff6ff; box-shadow: 0 0 10px #00d9ff55; }
+.ruins-room {
+  flex: 1; min-height: 260px; padding: 24px;
+  display: grid; align-items: center;
+  background: linear-gradient(180deg,#0509164a,#050a16d0 68%,#070c15), var(--ruins-art) center / cover;
+}
+.ruins-room :is(h4,p) { text-shadow: 0 1px 4px #000; }
+.ruins-room p { font-size: 13px; color: #d6e2f1; text-transform: none; }
+.ruins-room button { border-radius: 6px; min-height: 44px; }
+.ruins-room button span + span { font: 400 12px/1.4 "Space Grotesk", sans-serif; color: #c9d9ee; }
+.ruins-room button span:first-child { font-size: 11px; }
+.ruins-offers { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0,1fr)); }
+.ruins-offers button { background: #090d1ce6; padding: 12px 8px; border-color: #3d3e69; justify-content: start; }
+.ruins-offers p { font-size: 12px; }
+@media (max-width: 850px), (max-height: 550px) {
+  #dungeon_welcome_card { min-height: 0; padding: 14px; gap: 12px; }
+  #dungeon_welcome_card h3 { font-size: 30px; margin: 4px 0; }
+  #dungeon_welcome_card p { font-size: 12px; }
+  #dungeon_welcome_card dl { margin: 10px 0; gap: 8px 18px; }
+  #dungeon_welcome_card aside { padding: 8px 12px; }
+  #dungeon_welcome_card aside > div, #dungeon_welcome_card h4 { padding: 8px 0; font-size: 12px; }
+  #dungeon_run_container { grid-template-columns: 211px minmax(0, 1fr); }
+  .ruins-status, .ruins-map { padding: 10px; gap: 10px; }
+  .ruins-roster { gap: 7px; }
+  .ruins-hero { gap: 4px; font-size: 10px; }
+  .ruins-hero b { font-size: 12px; }
+  .ruins-blessings { font-size: 11px; }
+  .ruins-map ol { margin-top: 6px; }
+  .ruins-map svg { width: min(100%, 25px); padding: 4px; }
+  .ruins-room { padding: 12px; min-height: 164px; }
+  .ruins-room h4 { font-size: 16px; }
+  .ruins-room button { padding: 8px 6px; }
+  .ruins-room p { font-size: 12px; }
+  .ruins-room .space-y-6 > :not(:last-child), .ruins-room .space-y-5 > :not(:last-child) { margin-bottom: 10px; }
+  .ruins-room[data-event="blessing"] > div > div > div:first-child :is(span,p) { display: none; }
+  .ruins-room .ruins-offers button > div { display: none; }
+}
+@media (max-width: 699px) {
+  #dungeon_welcome_card { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 552px) and (max-width: 699px) {
+  #dungeon_run_container { grid-template-columns: 202px minmax(0, 1fr); }
+  .ruins-status { padding: 8px; gap: 6px; }
+  .ruins-roster { gap: 6px; }
+  .ruins-hero { gap: 3px; }
+  .ruins-offers { grid-template-columns: 1fr; }
+}
+@media (max-width: 551px) {
+  #dungeon_run_container { grid-template-columns: minmax(0, 1fr); }
+  .ruins-path { grid-row: 1; }
+  .ruins-status { border-top: 1px solid #202d42; border-right: 0; }
+  .ruins-roster { grid-template-columns: repeat(2, 1fr); gap: 10px 18px; }
+  .ruins-status button { width: 100%; }
+}
+@media (max-height: 350px) and (min-width: 480px) {
+  #dungeon_welcome_card { padding: 8px 12px; }
+  #dungeon_welcome_card h3 { font-size: 26px; margin: 0; }
+  #dungeon_welcome_card dl { margin: 6px 0; }
+  #dungeon_welcome_card dd { font-size: 13px; margin-top: 0; }
+  .ruins-room { padding: 8px; min-height: 136px; }
+  .ruins-map { padding-block: 6px; }
+  .ruins-map ol { margin-top: 3px; }
+  .ruins-status { padding: 6px; gap: 4px; }
+  .ruins-hero { row-gap: 2px; }
+  .ruins-roster { row-gap: 3px; }
+  .ruins-hero > div { height: 3px; }
+}
+@media (max-width: 455px) {
+  .ruins-roster, .ruins-offers { grid-template-columns: minmax(0, 1fr); }
+}

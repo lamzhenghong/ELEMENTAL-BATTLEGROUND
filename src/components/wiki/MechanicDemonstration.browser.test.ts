@@ -6,14 +6,13 @@ import { test } from 'node:test';
 import { createServer } from 'vite';
 import { BOSS_IDENTITIES } from '../../utils/bossIdentities';
 
-// Optional browser QA uses an installed Playwright module, without a new game dependency.
 const playwrightModule = process.env.WIKI_MECHANIC_PLAYWRIGHT_MODULE;
 const outputDirectory = process.env.WIKI_MECHANIC_QA_OUTPUT;
 
 test('real archive diagrams preserve models, fit mobile, and respect playback and visibility', {
-  skip: !playwrightModule,
+  skip: !playwrightModule && process.env.npm_lifecycle_event !== 'test:browser',
 }, async () => {
-  const { chromium } = await import(pathToFileURL(playwrightModule!).href);
+  const { chromium } = playwrightModule ? await import(pathToFileURL(playwrightModule).href) : await import('playwright');
   const server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error' });
   let browser: any;
   try {
@@ -21,7 +20,7 @@ test('real archive diagrams preserve models, fit mobile, and respect playback an
     const address = server.httpServer!.address();
     assert.ok(address && typeof address !== 'string');
     const url = `http://127.0.0.1:${address.port}/wiki-mechanics-test`;
-    browser = await chromium.launch({ headless: true, channel: process.env.WIKI_MECHANIC_BROWSER_CHANNEL });
+    browser = await chromium.launch({ headless: true, channel: process.env.WIKI_MECHANIC_BROWSER_CHANNEL || process.env.BROWSER_CHANNEL });
     if (outputDirectory) await mkdir(outputDirectory, { recursive: true });
 
     for (const mobile of [false, true]) {

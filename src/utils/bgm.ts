@@ -117,6 +117,7 @@ export class BgmPlayer {
   private currentTrack: BgmTrackId | null = null;
   private bossFightActive = false;
   private enabled = false;
+  private online = typeof navigator === 'undefined' || navigator.onLine !== false;
   private muted = false;
   private volumeScale = 1;
   private duckScale = 1;
@@ -188,17 +189,20 @@ export class BgmPlayer {
 
   private transitionTo(targetTrack: BgmTrackId | null) {
     const token = ++this.transitionToken;
-    const audio = this.ensureAudio();
-
-    if (!this.enabled) {
+    if (!this.enabled || !this.online) {
       this.clearFade();
-      audio.volume = 0;
-      audio.pause();
+      if (this.audio) {
+        this.audio.volume = 0;
+        this.audio.pause();
+      }
+      if (!this.online) this.currentTrack = null;
       return;
     }
 
+    const audio = this.ensureAudio();
     if (targetTrack === this.currentTrack) {
-      if (targetTrack) this.playCurrent();
+      if (!targetTrack) return;
+      if (audio.paused) this.playCurrent();
       this.fadeTo(this.getTargetVolume(), this.fadeInMs);
       return;
     }
@@ -215,7 +219,6 @@ export class BgmPlayer {
       this.currentTrack = targetTrack;
       audio.src = BGM_TRACK_URLS[targetTrack];
       audio.currentTime = 0;
-      audio.load();
       this.playCurrent();
       this.fadeTo(this.getTargetVolume(), this.fadeInMs);
     });
@@ -223,6 +226,12 @@ export class BgmPlayer {
 
   public setBaseTrack(track: BgmTrackId | null) {
     this.baseTrack = track;
+    this.transitionTo(resolveBgmTrack(this.baseTrack, this.bossFightActive));
+  }
+
+  public setOnline(online: boolean) {
+    if (this.online === online) return;
+    this.online = online;
     this.transitionTo(resolveBgmTrack(this.baseTrack, this.bossFightActive));
   }
 
@@ -247,7 +256,14 @@ export class BgmPlayer {
 
   public setVolume(scale: number) {
     this.volumeScale = clamp(scale);
-    if (this.enabled && this.currentTrack) this.fadeTo(this.getTargetVolume(), 120);
+    this.applyVolume(120);
+  }
+
+  private applyVolume(durationMs: number) {
+    // Avoid cancelling the fade-out callback that actually changes tracks.
+    if (this.enabled && this.currentTrack && this.currentTrack === resolveBgmTrack(this.baseTrack, this.bossFightActive)) {
+      this.fadeTo(this.getTargetVolume(), durationMs);
+    }
   }
 
   public setMuted(muted: boolean) {
@@ -257,7 +273,7 @@ export class BgmPlayer {
 
   public duck(level: number, durationMs = 350) {
     this.duckScale = clamp(level);
-    if (this.enabled && this.currentTrack) this.fadeTo(this.getTargetVolume(), durationMs);
+    this.applyVolume(durationMs);
   }
 
   public getCurrentTrack() {

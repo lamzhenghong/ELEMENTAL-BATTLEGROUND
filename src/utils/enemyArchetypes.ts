@@ -43,6 +43,7 @@ export interface EnemyArchetypeRuntimeState {
   maxShieldHp?: number;
   beamFrames?: number;
   stolenEnergy?: number;
+  stolenEnergyByHero?: Record<string, number>;
   vanishFrames?: number;
   strikeFrames?: number;
   escaped?: boolean;

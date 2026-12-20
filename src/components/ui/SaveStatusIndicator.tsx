@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, CloudCheck, CloudOff, HardDrive, LoaderCircle, TriangleAlert } from 'lucide-react';
 import type { CloudSyncStatus } from '../../cloud/useCloudAccount';
 import { getSaveIndicatorPresentation, localSaveTracker } from '../../save/localSaveFeedback';
+import { getSaveProblem, subscribeSaveProblem } from '../../save/browserStorage';
 
 interface Props {
   cloudStatus: CloudSyncStatus;
@@ -18,7 +19,10 @@ const subscribeAfterCommit = (listener: () => void) => {
 
 export default function SaveStatusIndicator({ cloudStatus, ready, onAccount }: Props) {
   const local = useSyncExternalStore(subscribeAfterCommit, localSaveTracker.getSnapshot, localSaveTracker.getSnapshot);
-  const status = getSaveIndicatorPresentation(local.status, cloudStatus, ready);
+  const issue = useSyncExternalStore(subscribeSaveProblem, getSaveProblem);
+  const status = issue
+    ? { icon: 'error', tone: 'error', label: 'Not saving', detail: 'Device and cloud saving are paused. Open the Not saving warning for details.' }
+    : getSaveIndicatorPresentation(local.status, cloudStatus, ready);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);

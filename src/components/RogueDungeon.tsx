@@ -1,9 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { PLAYABLE_CHARACTERS } from '../data/characters';
-import { Artifact, ElementType, Weapon, CombatCharacter } from '../types';
+import type { RogueRun, SaveState } from '../types';
+import { createPortal } from 'react-dom';
+import { useGameOverlay } from './ui/useGameOverlay';
+import ElementSigil from './ElementSigil';
+import './RogueDungeon.css';
 import { 
-  Trophy, ShieldAlert, Sparkles, Heart, Zap, Play, ArrowRight, Shield, Award,
-  Flame, Droplets, Wind, Orbit, RefreshCw
+  Trophy, ShieldAlert, Sparkles, Heart, Zap, Play, ArrowRight, Award,
+  Check, Crown, Swords, Sword,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { AetheriaAudioEngine } from '../utils/audio';
@@ -11,34 +15,22 @@ import CombatArena from './CombatArena';
 import { formatCombatDuration, getImprovedClearTime } from '../utils/combatSessionPresentation';
 import { LanguageType } from '../utils/i18n';
 import type { MobileControlLayout } from '../utils/mobileControlLayout';
-import { getAccumulatedPortraitBuffs } from '../utils/portraits';
+import { getProgressStorage, reportSaveProblem } from '../save/browserStorage';
+import {
+  DUNGEON_BUFFS, ROGUE_MAP as dungeonMap, advanceRogueRoom, chooseRogueBuff, createRogueAttempt,
+  importLegacyRogueRun, replaceRogueRun, restRogueRoom, rogueMaxHp, rogueParty, roguePartyHp,
+  settleRogueRoom, shuffleBlessings, startRogueRun,
+} from '../utils/rogueRun';
 
-const MIN_PLAUSIBLE_RUN_STARTED_AT = 1_000_000_000_000;
-
-const isPlausibleRunStartedAt = (value: unknown): value is number => (
-  typeof value === 'number' &&
-  Number.isFinite(value) &&
-  value >= MIN_PLAUSIBLE_RUN_STARTED_AT &&
-  value <= Date.now()
-);
+const roomSymbols = { battle: Sword, elite: Swords, rest: Heart, boss: Crown };
+const roomNames = { battle: 'Skirmish', elite: 'Elite guard', rest: 'Rest site', boss: 'Final guardian' };
 
 interface RogueDungeonProps {
-  partyIds: string[];
-  ownedCharacterIds: string[];
-  characterLevels: Record<string, number>;
-  characterEquippedWeapon: Record<string, string>;
-  inventoryWeapons: Weapon[];
-  inventoryArtifacts?: Artifact[];
-  characterEquippedArtifacts?: Record<string, Record<string, string>>;
-  characterPortraits: Record<string, number>;
-  onEarnRewards: (gems: number, mora: number, exp: number) => void;
-  onIncrementStat: (pk: any, val?: number) => void;
-  deepestRoom: number;
-  fastestClearSecs?: number;
-  onCompleteRun: (durationSecs: number) => void;
+  saveState: SaveState;
+  onUpdateRun: (update: (prev: SaveState) => SaveState) => void;
+  onRoomPaid: (before: SaveState, after: SaveState) => void;
   onBackToMenu: () => void;
   onExitToWiki?: () => void;
-  onAddItems?: (itemType: 'char_xp' | 'ascension', amount: number) => void;
   devCheatsEnabled?: boolean;
   playerLevel?: number;
   screenShakeEnabled?: boolean;
@@ -52,34 +44,13 @@ interface RogueDungeonProps {
   mobileControlLayout: MobileControlLayout;
 }
 
-const DUNGEON_BUFFS = [
-  { name: 'Aetheric Edge', desc: '⚔️ Attack Power increased by +25% inside battles.' },
-  { name: 'Bulwark Guard', desc: '🛡️ Crystal Shield capacity increased by +40%.' },
-  { name: 'Recharge Matrix', desc: '⚡ Ultimate Energy Charge Rate increased by +50%.' },
-  { name: 'Crystalline Focus', desc: '🎯 Critical Strike Rate increased by +15%.' },
-  { name: 'Vampiric Grace', desc: '🧛 Life Steal: Heals active character for 3% of all damage dealt.' },
-  { name: 'Zephyr Pace', desc: '💨 Movement Speed +15% & Dodge Dash cooldown reduced by -30%.' },
-  { name: 'Aetheric Revival', desc: '💖 Extra Life: Automatically revives the active character with 50% HP once per battle upon taking fatal damage.' },
-];
-
 export default function RogueDungeon({
-  partyIds,
-  ownedCharacterIds,
-  characterLevels,
-  characterEquippedWeapon,
-  inventoryWeapons,
-  inventoryArtifacts = [],
-  characterEquippedArtifacts = {},
-  characterPortraits,
-  onEarnRewards,
-  onIncrementStat,
-  deepestRoom,
-  fastestClearSecs,
-  onCompleteRun,
+  saveState,
+  onUpdateRun,
+  onRoomPaid,
   onBackToMenu,
   onExitToWiki,
-  onAddItems,
-  devCheatsEnabled = true,
+  devCheatsEnabled = false,
   playerLevel = 1,
   screenShakeEnabled = true,
   motionIntensity = 70,
@@ -91,299 +62,79 @@ export default function RogueDungeon({
   disableGameplayCutscenes = false,
   mobileControlLayout,
 }: RogueDungeonProps) {
-  // Parse helper for loading state from localStorage
-  const getSavedValue = (key: string, defaultValue: any) => {
-    try {
-      const saved = localStorage.getItem('aetheria_ruins_save_v1');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && parsed[key] !== undefined) {
-          return parsed[key];
-        }
-      }
-    } catch (e) {
-      console.error(`Error loading ${key} from save`, e);
-    }
-    return defaultValue;
-  };
-
-  // Run states
-  const [runActive, setRunActive] = useState<boolean>(() => getSavedValue('runActive', false));
-  const [currentRoomIdx, setCurrentRoomIdx] = useState<number>(() => getSavedValue('currentRoomIdx', 0));
-  const [dungeonMap, setDungeonMap] = useState<('battle' | 'elite' | 'rest' | 'boss')[]>(() => getSavedValue('dungeonMap', []));
-  const [partyHp, setPartyHp] = useState<Record<string, number>>(() => getSavedValue('partyHp', {}));
-  const [partyUlt, setPartyUlt] = useState<Record<string, number>>(() => getSavedValue('partyUlt', {}));
-  const [activeBuffs, setActiveBuffs] = useState<string[]>(() => getSavedValue('activeBuffs', []));
-  
-  // Choice states
-  const [offeredBuffs, setOfferedBuffs] = useState<string[]>(() => getSavedValue('offeredBuffs', []));
-  const [roomCompleted, setRoomCompleted] = useState<boolean>(() => getSavedValue('roomCompleted', false));
-  const [roomBuffChosen, setRoomBuffChosen] = useState<boolean>(() => getSavedValue('roomBuffChosen', false));
-  const [runFinished, setRunFinished] = useState<'victory' | 'defeat' | null>(() => getSavedValue('runFinished', null));
-  const [runPartyIds, setRunPartyIds] = useState<string[]>(() => getSavedValue('runPartyIds', []));
-  const [runStartedAt, setRunStartedAt] = useState<number>(() => {
-    const savedRunStartedAt = getSavedValue('runStartedAt', 0);
-    return isPlausibleRunStartedAt(savedRunStartedAt)
-      ? savedRunStartedAt
-      : runActive
-        ? Date.now()
-        : 0;
-  });
-  const [completedRunDurationSecs, setCompletedRunDurationSecs] = useState<number | null>(() => getSavedValue('completedRunDurationSecs', null));
-  const [completedRunIsNewRecord, setCompletedRunIsNewRecord] = useState<boolean>(() => getSavedValue('completedRunIsNewRecord', false));
-  const hasCompletedRunRef = useRef(false);
-  const runTokenRef = useRef(0);
-  const completedRoomTokenRef = useRef<string | null>(null);
-  const activeRoomTokenRef = useRef(`${runTokenRef.current}:${currentRoomIdx}`);
-  
-  const [combatActive, setCombatActive] = useState<boolean>(false);
-  const [showAbandonConfirm, setShowAbandonConfirm] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (!combatActive) {
-      AetheriaAudioEngine.setBgmContext('rogue-exploration');
-    }
-  }, [combatActive]);
-
-  // Auto-save effect
-  useEffect(() => {
-    if (runActive) {
-      const saveData = {
-        runActive,
-        currentRoomIdx,
-        dungeonMap,
-        partyHp,
-        partyUlt,
-        activeBuffs,
-        offeredBuffs,
-        roomCompleted,
-        runFinished,
-        runPartyIds,
-        roomBuffChosen,
-        runStartedAt,
-        completedRunDurationSecs,
-        completedRunIsNewRecord
-      };
-      localStorage.setItem('aetheria_ruins_save_v1', JSON.stringify(saveData));
-    } else {
-      localStorage.removeItem('aetheria_ruins_save_v1');
-    }
-  }, [
-    runActive,
-    currentRoomIdx,
-    dungeonMap,
-    partyHp,
-    partyUlt,
-    activeBuffs,
-    offeredBuffs,
-    roomCompleted,
-    runFinished,
-    runPartyIds,
-    roomBuffChosen,
-    runStartedAt,
-    completedRunDurationSecs,
-    completedRunIsNewRecord
-  ]);
-
-  // Report room progress to stats on mount/load
-  useEffect(() => {
-    if (runActive) {
-      onIncrementStat('rogueRoom', currentRoomIdx + 1);
-    }
-  }, [runActive, currentRoomIdx]);
-
-  // Initialize a new run
-  const handleStartRun = () => {
-    AetheriaAudioEngine.playClick();
-    
-    // Generate map of 10 rooms
-    const map: ('battle' | 'elite' | 'rest' | 'boss')[] = [
-      'battle', // Room 1
-      'battle', // Room 2
-      'elite',  // Room 3
-      'rest',   // Room 4
-      'battle', // Room 5
-      'battle', // Room 6
-      'battle', // Room 7
-      'elite',  // Room 8
-      'rest',   // Room 9
-      'boss'    // Room 10
-    ];
-    
-    // Initialize healths from character levels (max Hp calculation)
-    const initialHps: Record<string, number> = {};
-    const initialUlts: Record<string, number> = {};
-    partyIds.forEach(id => {
-      const charTemplate = PLAYABLE_CHARACTERS.find(c => c.id === id);
-      if (charTemplate) {
-        const charLvl = characterLevels[id] || 1;
-        const charMult = charTemplate.rarity === 5 ? 3.0 : charTemplate.rarity === 4 ? 1.5 : 1.0;
-        const calculatedHp = (charTemplate.baseStats.hp + (charLvl * 14)) * charMult;
-        
-        // Add portrait buffs if any
-        const pLvl = characterPortraits?.[id] || 0;
-        const pBuffs = getAccumulatedPortraitBuffs(id, pLvl);
-        const finalHp = Math.round(calculatedHp * (1 + pBuffs.hp));
-        
-        initialHps[id] = finalHp;
-        initialUlts[id] = 40; // Starts at 40 energy (50% charge)
-      }
-    });
-
-    setRunPartyIds(partyIds);
-    setDungeonMap(map);
-    setPartyHp(initialHps);
-    setPartyUlt(initialUlts);
-    setActiveBuffs([]);
-    setCurrentRoomIdx(0);
-    setRunActive(true);
-    setRoomCompleted(false);
-    setRoomBuffChosen(false);
-    setRunFinished(null);
-    setRunStartedAt(Date.now());
-    setCompletedRunDurationSecs(null);
-    setCompletedRunIsNewRecord(false);
-    hasCompletedRunRef.current = false;
-    runTokenRef.current += 1;
-    activeRoomTokenRef.current = `${runTokenRef.current}:0`;
-    completedRoomTokenRef.current = null;
-    setCombatActive(false);
-    onIncrementStat('rogueRoom', 1);
-    
-    // Auto trigger first room check
-    evaluateRoomEnter(0, map, initialHps);
-  };
-
-  const evaluateRoomEnter = (
-    idx: number, 
-    map: ('battle' | 'elite' | 'rest' | 'boss')[],
-    hps: Record<string, number>
-  ) => {
-    const roomToken = `${runTokenRef.current}:${idx}`;
-    if (activeRoomTokenRef.current !== roomToken) {
-      activeRoomTokenRef.current = roomToken;
-      completedRoomTokenRef.current = null;
-    }
-    const rType = map[idx];
-    setRoomCompleted(false);
-    
-    // If it's a multiple of 5, offer buffs and wait for selection before entering
-    if ((idx + 1) % 5 === 0) {
-      const shuffled = [...DUNGEON_BUFFS].sort(() => 0.5 - Math.random());
-      setOfferedBuffs(shuffled.slice(0, 3).map(b => b.name));
-      setRoomBuffChosen(false);
-    } else {
-      setRoomBuffChosen(true);
-    }
-  };
-
-  // Rest choices
-  const handleRestChoice = (type: 'heal' | 'ult') => {
-    AetheriaAudioEngine.playWaveClear();
-    if (type === 'heal') {
-      // Restore all characters back to 100% max HP
-      const healedHps = { ...partyHp };
-      runPartyIds.forEach(id => {
-        const charTemplate = PLAYABLE_CHARACTERS.find(c => c.id === id);
-        if (charTemplate) {
-          const charLvl = characterLevels[id] || 1;
-          const charMult = charTemplate.rarity === 5 ? 3.0 : charTemplate.rarity === 4 ? 1.5 : 1.0;
-          const calculatedHp = (charTemplate.baseStats.hp + (charLvl * 14)) * charMult;
-          const pLvl = characterPortraits?.[id] || 0;
-          const pBuffs = getAccumulatedPortraitBuffs(id, pLvl);
-          healedHps[id] = Math.round(calculatedHp * (1 + pBuffs.hp));
-        }
-      });
-      setPartyHp(healedHps);
-    } else {
-      // Charge celestial bursts to 100% (80 max energy)
-      const chargedUlts = { ...partyUlt };
-      runPartyIds.forEach(id => {
-        chargedUlts[id] = 80;
-      });
-      setPartyUlt(chargedUlts);
-    }
-    setRoomCompleted(true);
-  };
-
-  // Buff selection
-  const handleSelectBuff = (buffName: string) => {
-    AetheriaAudioEngine.playUltimate();
-    setActiveBuffs(prev => [...prev, buffName]);
-    setRoomBuffChosen(true); // Proceed to standard room action screen
-  };
-
-  // Handle combat end callback
-  const handleDungeonBattleEnd = (victory: boolean, remainingHps: Record<string, number>, remainingUlts?: Record<string, number>) => {
-    const roomToken = `${runTokenRef.current}:${currentRoomIdx}`;
-    if (completedRoomTokenRef.current === roomToken) return;
-    completedRoomTokenRef.current = roomToken;
-    setCombatActive(false);
-    if (victory) {
-      setPartyHp(remainingHps);
-      if (remainingUlts) {
-        setPartyUlt(remainingUlts);
-      }
-      setRoomCompleted(true);
-      
-      // Award Myconid Spore Catalyst on room clear — scales with room depth
-      // Rooms 1-3: 1-2, Rooms 4-6: 2-4, Rooms 7-9: 4-6, Room 10 (Boss): 8-12
-      const roomDepth = currentRoomIdx + 1;
-      let catalystAmount: number;
-      if (dungeonMap[currentRoomIdx] === 'boss') {
-        catalystAmount = 8 + Math.floor(Math.random() * 5); // 8-12
-      } else if (roomDepth >= 7) {
-        catalystAmount = 4 + Math.floor(Math.random() * 3); // 4-6
-      } else if (roomDepth >= 4) {
-        catalystAmount = 2 + Math.floor(Math.random() * 3); // 2-4
-      } else {
-        catalystAmount = 1 + Math.floor(Math.random() * 2); // 1-2
-      }
-      onAddItems?.('ascension', catalystAmount);
-      
-      // If it was the final room (Boss), trigger victory!
-      if (currentRoomIdx === 9 && dungeonMap[currentRoomIdx] === 'boss') {
-        if (!hasCompletedRunRef.current) {
-          hasCompletedRunRef.current = true;
-          const durationSecs = Math.max(1, Math.floor((Date.now() - runStartedAt) / 1000));
-          const improvedClearTime = getImprovedClearTime(fastestClearSecs, durationSecs);
-          setCompletedRunDurationSecs(durationSecs);
-          setCompletedRunIsNewRecord(improvedClearTime !== undefined);
-          onCompleteRun(durationSecs);
-        }
-        setRunFinished('victory');
-        onEarnRewards(500, 20000, 150); // Massive gems/mora!
-        onIncrementStat('bossesBeaten');
-      }
-    } else {
-      setRunFinished('defeat');
-    }
-  };
-
-  // Proceed to next room
-  const handleProceedNextRoom = () => {
-    AetheriaAudioEngine.playClick();
-    const nextIdx = currentRoomIdx + 1;
-    if (nextIdx < dungeonMap.length) {
-      onIncrementStat('rogueRoom', nextIdx + 1);
-      setCurrentRoomIdx(nextIdx);
-      evaluateRoomEnter(nextIdx, dungeonMap, partyHp);
-    }
-  };
-
+  const { characterLevels, characterEquippedWeapon, inventoryWeapons, inventoryArtifacts,
+    characterEquippedArtifacts, characterPortraits, unlockedCharacterIds: ownedCharacterIds } = saveState;
+  const deepestRoom = saveState.stats.highScoreRogueRoom || 0;
+  const fastestClearSecs = saveState.stats.fastestRogueClearSecs;
+  const partyIds = rogueParty(saveState);
+  const run = saveState.rogueRun;
+  const { currentRoomIdx = 0, runFinished, completedRunDurationSecs = null,
+    completedRunIsNewRecord } = run ?? {};
   const currentRoomType = dungeonMap[currentRoomIdx];
+  const [battle, setBattle] = useState<ReturnType<typeof createRogueAttempt> | null>(null);
+  const [showAbandonConfirm, setShowAbandonConfirm] = useState(false);
+  const pendingReceipt = useRef<SaveState | null>(null);
+  const abandonButton = useRef<HTMLButtonElement>(null);
+  useGameOverlay(showAbandonConfirm, abandonButton);
 
-  // Helper to fetch element icons
-  const getElementIcon = (el: ElementType) => {
-    switch (el) {
-      case 'Pyro': return <Flame className="w-3.5 h-3.5 text-red-400" />;
-      case 'Hydro': return <Droplets className="w-3.5 h-3.5 text-cyan-400" />;
-      case 'Anemo': return <Wind className="w-3.5 h-3.5 text-teal-350" />;
-      default: return <Orbit className="w-3.5 h-3.5 text-indigo-400" />;
+  useEffect(() => {
+    if (!battle) AetheriaAudioEngine.setBgmContext('rogue-exploration');
+  }, [battle]);
+
+  useEffect(() => {
+    if (run !== undefined) return;
+    try {
+      const legacy = getProgressStorage()?.getItem('aetheria_ruins_save_v1');
+      if (legacy != null) onUpdateRun(prev => importLegacyRogueRun(prev, legacy));
+    } catch {
+      reportSaveProblem('unavailable');
     }
+  }, [run, onUpdateRun]);
+
+  useEffect(() => {
+    const before = pendingReceipt.current;
+    if (battle || !before || before.rogueRun === run) return;
+    pendingReceipt.current = null;
+    if (run?.roomCompleted && run.currentRoomIdx === before.rogueRun?.currentRoomIdx) {
+      onRoomPaid(before, saveState);
+    }
+  }, [battle, run, saveState, onRoomPaid]);
+
+  const changeRun = (next: RogueRun | null) => onUpdateRun(prev => replaceRogueRun(prev, run, next));
+
+  const handleStartRun = () => {
+    if (!partyIds.length || run) return;
+    AetheriaAudioEngine.playClick();
+    const now = Date.now();
+    onUpdateRun(prev => startRogueRun(prev, now));
   };
 
-  if (runFinished) {
+  const handleRestChoice = (type: 'heal' | 'ult') => {
+    if (!run) return;
+    AetheriaAudioEngine.playWaveClear();
+    changeRun(restRogueRoom(saveState, run, type));
+  };
+
+  const handleSelectBuff = (name: string) => {
+    if (!run) return;
+    AetheriaAudioEngine.playUltimate();
+    changeRun(chooseRogueBuff(run, name));
+  };
+
+  const handleProceedNextRoom = () => {
+    if (!run) return;
+    AetheriaAudioEngine.playClick();
+    changeRun(advanceRogueRoom(run, shuffleBlessings()));
+  };
+
+  const finishBattle = (victory: boolean, hp: Record<string, number>, ult: Record<string, number>) => {
+    const result = battle?.finish(victory, hp, ult, Date.now(), Math.random());
+    if (!result) return;
+    if (victory) pendingReceipt.current = saveState;
+    onUpdateRun(prev => settleRogueRoom(prev, result));
+  };
+
+  if (runFinished && !battle) {
     const isWin = runFinished === 'victory';
     const improvedClearTime = completedRunDurationSecs === null
       ? undefined
@@ -399,18 +150,18 @@ export default function RogueDungeon({
 
         <div className="space-y-1">
           <h3 className={`text-2xl font-black font-display tracking-widest uppercase ${
-            isWin ? 'text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-yellow-350' : 'text-red-500'
+            isWin ? 'text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-yellow-300' : 'text-red-500'
           }`}>
-            {isWin ? '🏆 RUINS CLEARED 🏆' : '💀 RUN TERMINATED 💀'}
+            {isWin ? 'Ruins cleared' : 'Run ended'}
           </h3>
           <p className="text-slate-400 text-xs font-mono uppercase tracking-wide">
-            {isWin ? 'Matrices stabilized. Rifts locked.' : `Matrix collapsed at room ${currentRoomIdx + 1}/10`}
+            {isWin ? 'All 10 rooms cleared.' : `Party defeated in room ${currentRoomIdx + 1}/10`}
           </p>
         </div>
 
         {isWin ? (
           <div className="border border-white/5 bg-slate-950/50 p-4 rounded-xl space-y-3 font-mono">
-            <span className="text-[10px] text-slate-500 uppercase block font-black border-b border-white/5 pb-1">Rewards Claimed</span>
+            <span className="text-[10px] text-slate-500 uppercase block font-black border-b border-white/5 pb-1">Clear bonus</span>
             <div className="flex justify-around text-xs">
               <span className="text-amber-400 font-extrabold flex items-center gap-1">💎 +500 GEMS</span>
               <span className="text-yellow-500 font-extrabold flex items-center gap-1">🪙 +20,000 MORA</span>
@@ -434,16 +185,15 @@ export default function RogueDungeon({
             )}
           </div>
         ) : (
-          <p className="text-xs text-slate-355 italic max-w-sm mx-auto leading-relaxed uppercase">
-            Rift structures fractured under pressure. Regenerate wishes, refine weapons, and attempt the matrix deep dive again.
+          <p className="text-xs text-slate-300 italic max-w-sm mx-auto leading-relaxed uppercase">
+            You keep all rewards from cleared rooms.
           </p>
         )}
 
         <button
           onClick={() => {
             AetheriaAudioEngine.playClick();
-            setRunActive(false);
-            setRunFinished(null);
+            changeRun(null);
           }}
           className={`w-full p-3 font-black text-xs uppercase tracking-widest rounded-lg cursor-pointer transition-all ${
             isWin 
@@ -451,20 +201,21 @@ export default function RogueDungeon({
               : 'bg-slate-900 hover:bg-slate-800 border border-white/10 text-slate-200'
           }`}
         >
-          Return to Deck Console
+          Back to ruins
         </button>
       </div>
     );
   }
 
-  if (runActive) {
-    if (combatActive) {
+  if (run) {
+    const { runPartyIds, partyHp, activeBuffs, roomCompleted, roomBuffChosen, offeredBuffs } = run;
+    if (battle) {
       return (
         <CombatArena 
           partyIds={runPartyIds}
           onChangeParty={() => {}}
-          onEarnRewards={onEarnRewards}
-          onIncrementStat={onIncrementStat}
+          onEarnRewards={battle.onEarnRewards}
+          onIncrementStat={battle.onIncrementStat}
           ownedCharacterIds={ownedCharacterIds}
           characterLevels={characterLevels}
           characterEquippedWeapon={characterEquippedWeapon}
@@ -474,13 +225,27 @@ export default function RogueDungeon({
           characterPortraits={characterPortraits}
           dungeonMode={true}
           dungeonBuffs={activeBuffs}
-          dungeonPartyHp={partyHp}
-          dungeonPartyUlt={partyUlt}
+          dungeonPartyHp={battle.entryHp}
+          dungeonPartyUlt={battle.run.partyUlt}
           dungeonRoomType={currentRoomType === 'elite' ? 'elite' : currentRoomType === 'boss' ? 'boss' : 'battle'}
           dungeonRoomIdx={currentRoomIdx}
-          onDungeonBattleEnd={handleDungeonBattleEnd}
+          onDungeonAttemptChange={battle.run !== run ? undefined : (event, party) => {
+            if (event === 'ready') battle.reset();
+            else if (event === 'defeat') finishBattle(false, {}, {});
+            else finishBattle(true,
+              Object.fromEntries(party.map(hero => [hero.id, hero.currentHp])),
+              Object.fromEntries(party.map(hero => [hero.id, hero.ultimateEnergy])),
+            );
+          }}
+          onDungeonBattleEnd={(victory, hp, ult) => {
+            finishBattle(victory, hp, ult);
+            setBattle(current => current === battle ? null : current);
+          }}
           saveState={{ stats: { highScoreRogueRoom: deepestRoom, fastestRogueClearSecs: fastestClearSecs } }}
-          onExitToWiki={onExitToWiki}
+          onExitToWiki={onExitToWiki && (() => {
+            battle.discard();
+            onExitToWiki();
+          })}
           activeDamageSkin={activeDamageSkin}
           devCheatsEnabled={devCheatsEnabled}
           playerLevel={playerLevel}
@@ -497,118 +262,57 @@ export default function RogueDungeon({
     }
 
     return (
-      <div className="bg-[#0b0f19]/85 border border-white/10 rounded-xl overflow-hidden p-6 flex flex-col md:flex-row gap-6 shadow-[0_10px_40px_rgba(0,0,0,0.65)] backdrop-blur-md min-h-[500px]" id="dungeon_run_container">
-        
-        {/* Left exploration status panel */}
-        <div className="w-full md:w-1/3 border border-white/5 bg-[#05060b]/45 rounded-xl p-5 flex flex-col justify-between gap-6">
-          <div className="space-y-4">
-            <h4 className="text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono border-b border-white/10 pb-2">
-              Deep Dive Matrix Info
-            </h4>
-            
-            <div className="space-y-2">
-              <span className="text-[9.5px] text-slate-500 uppercase block font-black">Ruins Active Buffs ({activeBuffs.length})</span>
-              {activeBuffs.length === 0 ? (
-                <div className="text-[10px] text-slate-600 font-mono uppercase italic py-2">No blessings acquired...</div>
-              ) : (
-                <div className="flex flex-wrap gap-1.5 max-h-[140px] overflow-y-auto pr-1">
-                  {activeBuffs.map((bName, bIdx) => (
-                    <span 
-                      key={bIdx} 
-                      className="bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 font-mono text-[8.5px] font-bold rounded py-0.5 px-2 uppercase tracking-wide"
-                    >
-                      {bName.replace(' ', ' • ')}
-                    </span>
-                  ))}
+      <div id="dungeon_run_container">
+        <aside className="ruins-status">
+          <h3>Party status <span>{runPartyIds.length}/4</span></h3>
+          <div className="ruins-roster">
+            {runPartyIds.map(id => {
+              const hero = PLAYABLE_CHARACTERS.find(c => c.id === id);
+              if (!hero) return null;
+              const max = rogueMaxHp(saveState, id);
+              const hp = Math.ceil(Math.min(partyHp[id], max));
+              const charge = Math.floor(run.partyUlt[id] / 80 * 100);
+              return (
+                <div key={id} className="ruins-hero" data-fallen={hp <= 0} title={hero.name}>
+                  <ElementSigil element={hero.element} />
+                  <b>{hero.name.split(' ')[0]}</b>
+                  <span>{hp > 0 ? `${hp} / ${max}` : 'Fallen'}</span>
+                  <span title="Burst energy" aria-label={`Burst energy ${charge}%`}><Zap size={12} />{charge}%</span>
+                  <div aria-hidden="true"><i style={{width: `${(hp / max) * 100}%`}} /></div>
                 </div>
-              )}
-            </div>
-
-            {/* Party status HP list */}
-            <div className="space-y-2.5 pt-2 border-t border-white/5">
-              <span className="text-[9.5px] text-slate-500 uppercase block font-black">Roster Vital Signals</span>
-              <div className="space-y-2">
-                {runPartyIds.map(id => {
-                  const pc = PLAYABLE_CHARACTERS.find(c => c.id === id);
-                  if (!pc) return null;
-                  const currentH = partyHp[id] !== undefined ? partyHp[id] : 100;
-                  const charLvl = characterLevels[id] || 1;
-                  const charMult = pc.rarity === 5 ? 3.0 : pc.rarity === 4 ? 1.5 : 1.0;
-                  const calculatedHp = (pc.baseStats.hp + (charLvl * 14)) * charMult;
-                  const pLvl = characterPortraits?.[pc.id] || 0;
-                  const pBuffs = getAccumulatedPortraitBuffs(pc.id, pLvl);
-                  const maxH = Math.round(calculatedHp * (1 + pBuffs.hp));
-                  const isDead = currentH <= 0;
-                  
-                  return (
-                    <div key={id} className="bg-black/30 p-2 rounded-lg border border-white/5 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-1.5">
-                        <span className={`w-1.5 h-1.5 rounded-full ${isDead ? 'bg-red-500' : 'bg-emerald-500'}`} />
-                        <span className="text-[10.5px] font-black text-slate-300 uppercase tracking-tighter truncate max-w-[80px]">
-                          {pc.name}
-                        </span>
-                      </div>
-                      
-                      <div className="flex-1 max-w-[80px] bg-slate-950 rounded-sm h-1.5 overflow-hidden p-[1px] border border-white/5">
-                        <div 
-                          className="bg-emerald-500 h-full transition-all duration-300"
-                          style={{ width: `${Math.max(0, (currentH / maxH) * 100)}%` }}
-                        />
-                      </div>
-                      
-                      <span className="text-[9px] font-mono font-black text-slate-400">
-                        {isDead ? ' fallen' : `${currentH}/${maxH}`}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+              );
+            })}
           </div>
-
-          <button
-            onClick={() => {
-              AetheriaAudioEngine.playClick();
-              setShowAbandonConfirm(true);
-            }}
-            className="w-full py-2 bg-red-955/20 border border-red-500/20 text-red-400 hover:bg-red-955/40 text-[9.5px] font-black uppercase tracking-wider rounded-lg transition-colors cursor-pointer"
-          >
-            Abandon Matrix Run
+          <div className="ruins-blessings">
+            <Sparkles size={14} aria-hidden="true" />
+            {activeBuffs.length === 0 ? <span>Blessings in rooms 5 &amp; 10</span> :
+              activeBuffs.map(name => <b key={name} title={DUNGEON_BUFFS.find(buff => buff.name === name)?.desc}>{name}</b>)}
+          </div>
+          <button ref={abandonButton} type="button" onClick={() => setShowAbandonConfirm(true)}>
+            Abandon run
           </button>
-        </div>
+        </aside>
 
-        {/* Right active room action area */}
-        <div className="flex-1 min-w-0 flex flex-col justify-between gap-6">
-          
-          {/* Header Map Node Tracker */}
-          <div className="bg-[#05060b]/45 border border-white/5 p-4 rounded-xl">
-            <span className="text-[9.5px] text-slate-500 uppercase block font-black mb-3">Dimensional Rift Node Track</span>
-            <div className="flex items-center justify-between gap-1 overflow-x-auto pb-1">
+        <div className="ruins-path">
+          <div className="ruins-map">
+            <h3>Rogue Ruins <span>Room {currentRoomIdx + 1} / {dungeonMap.length}</span></h3>
+            <ol aria-label="Ruins route">
               {dungeonMap.map((type, idx) => {
-                const isActive = idx === currentRoomIdx;
-                const isPassed = idx < currentRoomIdx;
+                const passed = idx < currentRoomIdx || (idx === currentRoomIdx && roomCompleted);
+                const Icon = passed ? Check : roomSymbols[type];
+                const label = `Room ${idx + 1} · ${type}${passed ? ' cleared' : ''}`;
                 return (
-                  <div key={idx} className="flex items-center flex-1 min-w-[25px]">
-                    <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-black font-mono border transition-all ${
-                      isActive 
-                        ? 'bg-indigo-500 border-indigo-400 text-slate-950 shadow-[0_0_12px_rgba(99,102,241,0.5)] scale-110'
-                        : isPassed
-                          ? 'bg-slate-900 border-indigo-500/40 text-indigo-400'
-                          : 'bg-black/30 border-white/5 text-slate-500'
-                    }`}>
-                      {idx + 1}
-                    </div>
-                    {idx < dungeonMap.length - 1 && (
-                      <div className={`h-[2px] flex-1 min-w-[5px] ${isPassed ? 'bg-indigo-500/40' : 'bg-white/5'}`} />
-                    )}
-                  </div>
+                  <li key={idx} title={label} aria-current={idx === currentRoomIdx ? 'step' : undefined}
+                    data-type={type} data-cleared={passed}>
+                    <Icon aria-hidden="true" />
+                    <span className="sr-only">{label}</span>
+                  </li>
                 );
               })}
-            </div>
+            </ol>
           </div>
 
-          {/* Core Interactive Center Box */}
-          <div className="flex-1 border border-white/5 bg-[#05060b]/45 rounded-xl p-8 flex flex-col items-center justify-center min-h-[220px]">
+          <div className="ruins-room" data-event={roomBuffChosen ? currentRoomType : 'blessing'}>
             <AnimatePresence mode="wait">
               
               {/* Room Choice Selected UI */}
@@ -626,13 +330,13 @@ export default function RogueDungeon({
                     <div className="space-y-6 w-full">
                       <div className="space-y-1">
                         <span className="text-[9px] bg-amber-400/10 text-amber-400 border border-amber-400/30 px-2 py-0.5 rounded uppercase tracking-wider font-mono font-black animate-pulse">
-                          🌿 BLESSING OF AEON
+                          ROOM {currentRoomIdx + 1}
                         </span>
-                        <h4 className="text-lg font-black text-slate-100 uppercase tracking-widest font-display">Blessing Matrix Selection</h4>
-                        <p className="text-[10px] text-slate-400 max-w-sm mx-auto uppercase">Choose one blessing matrix stream to carry forward before entering Room {currentRoomIdx + 1}</p>
+                        <h4 className="text-lg font-black text-slate-100 uppercase tracking-widest font-display">Choose a blessing</h4>
+                        <p className="text-[10px] text-slate-400 max-w-sm mx-auto uppercase">Lasts for the rest of this run.</p>
                       </div>
 
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 w-full">
+                      <div className="ruins-offers">
                         {offeredBuffs.map((bName) => {
                           const buffObj = DUNGEON_BUFFS.find(db => db.name === bName);
                           return (
@@ -645,7 +349,7 @@ export default function RogueDungeon({
                                 <Sparkles className="w-5 h-5 text-indigo-400" />
                               </div>
                               <span className="text-[11px] font-black text-slate-200 block uppercase tracking-tight">{bName}</span>
-                              <p className="text-[9px] text-slate-400 font-sans leading-snug">{buffObj?.desc}</p>
+                              <p className="text-xs text-slate-300 leading-snug">{buffObj?.desc}</p>
                             </button>
                           );
                         })}
@@ -658,10 +362,10 @@ export default function RogueDungeon({
                         <div className="space-y-6 max-w-sm mx-auto">
                           <div className="space-y-1">
                             <span className="text-[9px] bg-cyan-400/10 text-cyan-400 border border-cyan-400/30 px-2 py-0.5 rounded uppercase tracking-wider font-mono font-black">
-                              🕯️ RIFT CAFE
+                              ROOM {currentRoomIdx + 1}
                             </span>
                             <h4 className="text-lg font-black text-slate-100 uppercase tracking-widest font-display">Aether Rest Site</h4>
-                            <p className="text-[10px] text-slate-400 uppercase">Select one action matrix to rejuvenate vital sign indices</p>
+                            <p className="text-[10px] text-slate-400 uppercase">Choose one recovery.</p>
                           </div>
 
                           <div className="grid grid-cols-1 gap-3 w-full">
@@ -674,7 +378,7 @@ export default function RogueDungeon({
                               </div>
                               <div className="text-left">
                                 <span className="text-xs font-black text-slate-200 block uppercase tracking-wide">Restore Life Force</span>
-                                <span className="text-[9px] text-slate-400 font-mono block">Heals all active party members back to 100% max HP.</span>
+                                <span className="text-[9px] text-slate-400 font-mono block">Revive and fully heal all heroes.</span>
                               </div>
                             </button>
 
@@ -687,7 +391,7 @@ export default function RogueDungeon({
                               </div>
                               <div className="text-left">
                                 <span className="text-xs font-black text-slate-200 block uppercase tracking-wide">Charge Celestial Bursts</span>
-                                <span className="text-[9px] text-slate-400 font-mono block">Charges all characters ultimate energy indices to 100%.</span>
+                                <span className="text-[9px] text-slate-400 font-mono block">Fill every hero’s Burst gauge.</span>
                               </div>
                             </button>
                           </div>
@@ -703,30 +407,26 @@ export default function RogueDungeon({
                               currentRoomType === 'elite' ? 'bg-purple-500/10 border-purple-500/35 text-purple-400' :
                               'bg-indigo-500/10 border-indigo-500/35 text-indigo-400'
                             }`}>
-                              {currentRoomType === 'boss' ? '👿 THREAT DETECTED: Boss Room' :
-                               currentRoomType === 'elite' ? '⚔️ THREAT DETECTED: Elite Combat' :
-                               '⚔️ CONFLICT ZONE: Battle Room'}
+                              Room {currentRoomIdx + 1} · {currentRoomType}
                             </span>
                             <h4 className="text-lg font-black text-slate-100 uppercase tracking-widest font-display">
-                              {currentRoomType === 'boss' ? 'Calamity Rift Overlord' :
-                               currentRoomType === 'elite' ? 'Epoch Ruin Sentinel guard' :
-                               'Cognitive Slime Matrix'}
+                              {roomNames[currentRoomType]}
                             </h4>
-                            <p className="text-[10px] text-slate-450 uppercase">Prepare indices. Eliminate all threats to progress.</p>
+                            <p className="text-[10px] text-slate-400 uppercase">{currentRoomType === 'boss' ? 'Defeat the boss to clear the ruins.' : 'Defeat all enemies to advance.'}</p>
                           </div>
 
                           <button
                             onClick={() => {
                               AetheriaAudioEngine.playClick();
-                              setCombatActive(true);
+                              setBattle(createRogueAttempt(run, roguePartyHp(saveState, run)));
                             }}
                             className={`w-full p-4 font-black text-xs uppercase tracking-widest rounded-xl cursor-pointer flex items-center justify-center gap-2 transition-all ${
                               currentRoomType === 'boss' 
-                                ? 'bg-red-650 hover:bg-red-550 text-white shadow-lg shadow-red-950/40 hover:scale-105' 
-                                : 'bg-indigo-650 hover:bg-indigo-550 text-white shadow-lg shadow-indigo-950/40 hover:scale-105'
+                                ? 'bg-red-600 hover:bg-red-500 text-white shadow-lg shadow-red-950/40 hover:scale-105'
+                                : 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-lg shadow-indigo-950/40 hover:scale-105'
                             }`}
                           >
-                            <Play className="w-4 h-4 fill-current" /> Deploy Strike Squad
+                            <Play className="w-4 h-4 fill-current" /> Enter battle
                           </button>
                         </div>
                       )}
@@ -745,8 +445,8 @@ export default function RogueDungeon({
                     <Trophy className="w-6 h-6 text-emerald-400" />
                   </div>
                   <div className="space-y-1">
-                    <h4 className="text-lg font-black text-emerald-400 uppercase tracking-widest font-display">Node Cleansed</h4>
-                    <p className="text-[10px] text-slate-450 uppercase">Rift signals stabilized. Safe to progress deeper.</p>
+                    <h4 className="text-lg font-black text-emerald-400 uppercase tracking-widest font-display">Room {currentRoomIdx + 1} cleared</h4>
+                    <p className="text-[10px] text-slate-400 uppercase">Next · {roomNames[dungeonMap[currentRoomIdx + 1]]}</p>
                   </div>
                   
                   <button
@@ -761,138 +461,67 @@ export default function RogueDungeon({
           </div>
         </div>
 
-        {/* Custom Abandon Confirmation Modal */}
-        <AnimatePresence>
-          {showAbandonConfirm && (
-            <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95, y: 15 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95, y: -15 }}
-                transition={{ duration: 0.2 }}
-                className="relative w-full max-w-md bg-gradient-to-b from-[#160d0d] to-[#0a0505] border border-red-500/30 rounded-2xl p-6 shadow-[0_25px_60px_rgba(0,0,0,0.85)] text-center space-y-6"
-                id="ruins_abandon_modal"
-              >
-                {/* Alert Icon */}
-                <div className="w-16 h-16 rounded-full bg-red-500/10 border border-red-500/35 flex items-center justify-center mx-auto shadow-[0_0_25px_rgba(239,68,68,0.15)] animate-pulse">
-                  <ShieldAlert className="w-8 h-8 text-red-500" />
-                </div>
-
-                {/* Title & Warning */}
-                <div className="space-y-2">
-                  <h3 className="text-xl font-black text-red-400 uppercase tracking-widest font-display">
-                    Abandon Matrix Run?
-                  </h3>
-                  <p className="text-xs text-slate-350 font-mono leading-relaxed uppercase">
-                    Abandoning the ruins will terminate your progress at room {currentRoomIdx + 1}/10. All active blessings and temporary HP indicators will be permanently lost.
-                  </p>
-                </div>
-
-                {/* Button Actions */}
-                <div className="flex flex-col sm:flex-row gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      AetheriaAudioEngine.playClick();
-                      setShowAbandonConfirm(false);
-                    }}
-                    className="flex-1 py-3 bg-slate-900 hover:bg-slate-800 border border-white/10 text-slate-300 hover:text-white font-black text-[10px] uppercase tracking-widest rounded-xl transition-all cursor-pointer"
-                  >
-                    Abort (Keep Running)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      AetheriaAudioEngine.playClick();
-                      setShowAbandonConfirm(false);
-                      setRunStartedAt(0);
-                      setCompletedRunDurationSecs(null);
-                      setCompletedRunIsNewRecord(false);
-                      setRunActive(false);
-                      onBackToMenu();
-                    }}
-                    className="flex-1 py-3 bg-red-650 hover:bg-red-550 text-white font-black text-[10px] uppercase tracking-widest rounded-xl transition-all shadow-[0_0_20px_rgba(220,38,38,0.25)] cursor-pointer"
-                  >
-                    Confirm Abandon
-                  </button>
-                </div>
-              </motion.div>
+        {showAbandonConfirm && createPortal(
+          <div className="fixed inset-0 z-[180] grid place-items-center bg-slate-950/90 p-3"
+            onKeyDown={e => { if (e.key === 'Escape') setShowAbandonConfirm(false); }}>
+            <div id="ruins_abandon_modal" role="alertdialog" aria-modal="true" aria-labelledby="abandon-title"
+              aria-describedby="abandon-outcome"
+              className="max-h-full w-full max-w-sm space-y-4 overflow-auto rounded-lg border border-red-400/30 bg-[#0b101a] p-5">
+              <h3 id="abandon-title" className="flex items-center gap-2 font-display text-lg font-bold text-red-300">
+                <ShieldAlert size={20} /> Abandon run?
+              </h3>
+              <p id="abandon-outcome" className="text-sm leading-relaxed text-slate-200">
+                You will leave room {currentRoomIdx + 1} and lose this run's blessings. Rewards from cleared rooms are yours to keep.
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <button autoFocus type="button" onClick={() => setShowAbandonConfirm(false)}
+                  className="min-h-11 rounded border border-white/20 text-xs font-bold uppercase text-slate-100 hover:bg-white/10">
+                  Cancel
+                </button>
+                <button type="button" onClick={() => {
+                  setShowAbandonConfirm(false);
+                  changeRun(null);
+                  onBackToMenu();
+                }} className="min-h-11 rounded border border-rose-400/50 bg-red-500/15 p-1 text-xs font-bold uppercase text-red-200 hover:bg-red-600 hover:text-white">
+                  Confirm abandon
+                </button>
+              </div>
             </div>
-          )}
-        </AnimatePresence>
+          </div>, document.body
+        )}
       </div>
     );
   }
 
-  // Welcome / Entrance Screen
   return (
-    <div className="bg-[#0b0f19]/85 border border-white/10 rounded-xl overflow-hidden p-6 md:p-8 max-w-2xl mx-auto flex flex-col md:flex-row gap-8 shadow-[0_10px_40px_rgba(0,0,0,0.6)] backdrop-blur-md" id="dungeon_welcome_card">
-      <div className="flex-1 space-y-6">
-        <div>
-          <span className="text-[9px] bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 px-2 py-0.5 rounded font-black uppercase tracking-wider font-mono">
-            Rogue-Like ruins
-          </span>
-          <h3 className="text-xl md:text-2xl font-black text-slate-100 uppercase tracking-widest font-display mt-2">
-            Aether Ruins Explorer
-          </h3>
-          <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-            Every deep dive generates a new pathway of rifts. Collect custom blessings, maintain frontline roster HP indices, and purge the Calamity Erosion Drake at Node 10. Choose a blessing before entering Rooms 5 &amp; 10.
-          </p>
-        </div>
-
-        <div className="space-y-2.5 bg-black/40 border border-white/5 p-4 rounded-xl">
-          <span className="text-[10px] font-black text-amber-400 uppercase tracking-widest block font-display">Ruins Core Constraints:</span>
-          <div className="space-y-1.5 text-[10px] font-mono text-slate-350 uppercase">
-            <div>• ROOM NODES: <b className="text-slate-100">10 levels generated per matrix deep dive</b></div>
-            <div>• PARTY HEALTH: <b className="text-red-400">Hp persists between battle nodes</b></div>
-            <div>• ULTIMATE BURSTS: <b className="text-amber-400">Energies carry forward</b></div>
-            <div>• blessings: <b className="text-indigo-400">Choose buffs along the matrix choice rooms</b></div>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-3">
-          <button
-            onClick={handleStartRun}
-            className="w-full p-4 bg-indigo-600 hover:bg-indigo-500 hover:scale-105 active:scale-95 text-white font-black text-xs uppercase tracking-widest rounded-xl transition-all shadow-[0_0_25px_rgba(79,70,229,0.3)] cursor-pointer"
-          >
-            Initialize Matrix Deep Dive
+    <section id="dungeon_welcome_card" aria-label="Rogue Ruins">
+      <div>
+        <span className="ruins-label">Ten-room challenge</span>
+        <h3>Rogue Ruins</h3>
+        <p>Reach the last chamber and defeat its boss. Your party carries HP and Burst energy between rooms.</p>
+        <dl>
+          <div><dt><Swords /> Elites</dt><dd>3 &amp; 8</dd></div>
+          <div><dt><Heart /> Rest sites</dt><dd>4 &amp; 9</dd></div>
+          <div><dt><Sparkles /> Blessings</dt><dd>5 &amp; 10</dd></div>
+        </dl>
+        <div className="ruins-cta">
+          <button type="button" onClick={handleStartRun} disabled={!partyIds.length}>
+            <Play size={17} fill="currentColor" />
+            {partyIds.length ? 'Enter the ruins' : 'Select a party first'}
           </button>
-          <button
-            onClick={() => {
-              AetheriaAudioEngine.playClick();
-              onBackToMenu();
-            }}
-            className="w-full p-2.5 bg-slate-900/60 hover:bg-slate-800 border border-white/10 hover:border-white/20 text-slate-350 hover:text-white font-black text-[10px] uppercase tracking-widest rounded-xl transition-all cursor-pointer"
-          >
-            Return to Home
-          </button>
+          <button type="button" onClick={onBackToMenu}>Home</button>
         </div>
       </div>
-
-      <div className="w-full md:w-56 border-t md:border-t-0 md:border-l border-white/10 pt-6 md:pt-0 md:pl-6 space-y-4">
-        <h4 className="text-[9.5px] font-black text-slate-400 uppercase tracking-widest font-mono">
-          Roster Deploy Status
-        </h4>
-        <div className="space-y-2">
-          {partyIds.map((id, index) => {
-            const pc = PLAYABLE_CHARACTERS.find(c => c.id === id);
-            if (!pc) return null;
-            return (
-              <div key={id} className="bg-[#030408]/60 p-2.5 rounded-lg border border-white/5 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  {getElementIcon(pc.element)}
-                  <span className="text-[10.5px] font-black text-slate-200 uppercase tracking-tighter truncate max-w-[90px]">
-                    {pc.name}
-                  </span>
-                </div>
-                <span className="text-[9px] font-mono text-slate-500">
-                  READY
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
+      <aside>
+        <h4>Party <span>{partyIds.length}/4</span></h4>
+        {!partyIds.length && <p>Choose at least one hero in Party Setup.</p>}
+        {partyIds.map(id => {
+          const hero = PLAYABLE_CHARACTERS.find(c => c.id === id);
+          return hero && <div key={id}><ElementSigil element={hero.element} />{hero.name}<span>Lv.{characterLevels[id] || 1}</span></div>;
+        })}
+        <p><Trophy size={15} /> {fastestClearSecs ? `Best · ${formatCombatDuration(fastestClearSecs)}` :
+          deepestRoom ? `Deepest room · ${deepestRoom} / ${dungeonMap.length}` : 'No previous run'}</p>
+      </aside>
+    </section>
   );
 }

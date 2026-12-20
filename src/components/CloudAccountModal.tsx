@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, AtSign, Cloud, Loader2, LockKeyhole, Mail, ShieldCheck, X } from 'lucide-react';
 import type { CloudAuthMode, CloudProfileStatus, CloudSyncStatus } from '../cloud/useCloudAccount';
+import { getSaveProblem, subscribeSaveProblem } from '../save/browserStorage';
 import { CopyValueButton } from './CopyValueButton';
 
 interface CloudAccountModalProps {
@@ -26,6 +27,42 @@ interface CloudAccountModalProps {
   onNewPassword: (password: string, confirmation: string) => Promise<void>;
   onManualSync: () => Promise<void>;
   onSignOut: () => Promise<void>;
+}
+
+const syncLabels: Record<CloudSyncStatus, string> = {
+  unavailable: 'Cloud save unavailable',
+  guest: 'Local save only',
+  checking: 'Checking cloud save',
+  saving: 'Saving progress',
+  synced: 'Cloud save synchronized',
+  offline: 'Offline - local save protected',
+  conflict: 'Save choice required',
+  error: 'Cloud sync failed'
+};
+
+export function CloudSyncPanel({
+  syncStatus, lastSyncedAt, onManualSync, blocked
+}: Pick<CloudAccountModalProps, 'syncStatus' | 'lastSyncedAt' | 'onManualSync'> & { blocked: boolean }) {
+  const failed = blocked || syncStatus === 'error';
+  const busy = !blocked && (syncStatus === 'saving' || syncStatus === 'checking');
+  return (
+    <>
+      <div className="flex items-center justify-between gap-4 rounded-lg border border-cyan-400/20 bg-cyan-950/20 p-4">
+        <div>
+          <span role={failed ? 'alert' : 'status'} className={`block text-xs font-black uppercase ${failed ? 'text-rose-300' : 'text-cyan-100'}`}>
+            {blocked ? 'Not saving' : syncLabels[syncStatus]}
+          </span>
+          <span className="mt-1 block font-mono text-[9px] uppercase text-slate-500">
+            {lastSyncedAt ? `Last sync ${new Date(lastSyncedAt).toLocaleString()}` : 'No successful sync yet'}
+          </span>
+        </div>
+        {busy && <Loader2 className="h-5 w-5 shrink-0 animate-spin text-cyan-300" />}
+      </div>
+      <button type="button" onClick={() => void onManualSync()} disabled={blocked || busy || syncStatus === 'conflict'} className="min-h-12 w-full rounded-lg bg-cyan-400 px-4 text-xs font-black uppercase tracking-wider text-slate-950 disabled:opacity-50">
+        SYNCHRONIZE NOW
+      </button>
+    </>
+  );
 }
 
 export default function CloudAccountModal({
@@ -55,6 +92,7 @@ export default function CloudAccountModal({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
+  const blocked = useSyncExternalStore(subscribeSaveProblem, getSaveProblem, getSaveProblem) !== null;
 
   useEffect(() => {
     setPassword('');
@@ -83,15 +121,6 @@ export default function CloudAccountModal({
   const fieldClass = 'min-h-12 w-full rounded-lg border border-white/10 bg-slate-950/90 px-10 pr-3 text-sm font-semibold text-slate-100 outline-none transition-colors placeholder:text-slate-600 focus:border-cyan-400/70';
 
   if (userEmail && mode === 'sign-in') {
-    const statusText = syncStatus === 'synced'
-      ? 'Cloud save synchronized'
-      : syncStatus === 'saving'
-        ? 'Saving progress'
-        : syncStatus === 'offline'
-          ? 'Offline - local save protected'
-          : syncStatus === 'conflict'
-            ? 'Save choice required'
-            : 'Checking cloud save';
     const accountModal = (
       <div className="fixed inset-0 z-[10000] flex min-h-[100dvh] items-center justify-center bg-slate-950/92 p-3 backdrop-blur-md sm:p-6">
         <section role="dialog" aria-modal="true" aria-labelledby="cloud-account-signed-in-title" className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-xl border border-cyan-400/25 bg-[#07111f] shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
@@ -142,18 +171,7 @@ export default function CloudAccountModal({
                 <span className="mt-1 block break-all text-sm font-black text-slate-200">{userEmail}</span>
               </div>
             </div>
-            <div className="flex items-center justify-between gap-4 rounded-lg border border-cyan-400/20 bg-cyan-950/20 p-4">
-              <div>
-                <span className="block text-xs font-black uppercase text-cyan-100">{statusText}</span>
-                <span className="mt-1 block font-mono text-[9px] uppercase text-slate-500">
-                  {lastSyncedAt ? `Last sync ${new Date(lastSyncedAt).toLocaleString()}` : 'Waiting for first sync'}
-                </span>
-              </div>
-              {(syncStatus === 'saving' || syncStatus === 'checking') && <Loader2 className="h-5 w-5 shrink-0 animate-spin text-cyan-300" />}
-            </div>
-            <button type="button" onClick={() => void onManualSync()} disabled={syncStatus === 'saving' || syncStatus === 'checking' || syncStatus === 'conflict'} className="min-h-12 w-full rounded-lg bg-cyan-400 px-4 text-xs font-black uppercase tracking-wider text-slate-950 disabled:opacity-50">
-              SYNCHRONIZE NOW
-            </button>
+            <CloudSyncPanel syncStatus={syncStatus} lastSyncedAt={lastSyncedAt} onManualSync={onManualSync} blocked={blocked} />
             <button type="button" onClick={() => onModeChange('forgot-password')} className="min-h-12 w-full rounded-lg border border-cyan-400/30 bg-cyan-950/30 px-4 text-xs font-black uppercase tracking-wider text-cyan-100 hover:bg-cyan-950/50">
               RESET PASSWORD
             </button>
@@ -161,7 +179,8 @@ export default function CloudAccountModal({
               SIGN OUT
             </button>
             <p className="text-center font-mono text-[9px] uppercase leading-relaxed tracking-wider text-slate-500">
-              Progress saves locally immediately and uploads automatically after changes.
+              {blocked ? 'Device and cloud saving are paused. Check the device save warning.'
+                : 'Progress saves locally immediately and uploads automatically after changes.'}
             </p>
           </div>
         </section>

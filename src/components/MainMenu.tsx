@@ -70,7 +70,7 @@ export default function MainMenu({
         <div className="aether-main-menu__header-actions">
           <span>V{GAME_VERSION} Live</span>
           {saveStatus}
-          <button type="button" onClick={onToggleBgm} aria-label="Toggle background music">
+          <button type="button" onClick={onToggleBgm} aria-label="Toggle background music" aria-pressed={bgmEnabled} data-music-toggle>
             {bgmEnabled ? <Volume2 /> : <VolumeX />}
             <span>BGM {bgmEnabled ? 'On' : 'Off'}</span>
           </button>

@@ -4,6 +4,8 @@ export interface GachaQuest extends Quest {
   group: 'daily' | 'weekly' | 'normal';
 }
 
+export const MAX_WEAPON_QUEST_LEVEL = 50;
+
 export const INITIAL_50_QUESTS: GachaQuest[] = [
   // --- DAILY QUESTS (5) --- Easy difficulty
   {
@@ -155,7 +157,7 @@ export const INITIAL_50_QUESTS: GachaQuest[] = [
   {
     id: 'weekly_8',
     name: '📅 Reinforced Core',
-    desc: 'Enhance an active weapon to level 15 or more.',
+    desc: 'Enhance any weapon to level 15 or higher.',
     type: 'level_weapon_high',
     targetValue: 15,
     currentValue: 1,
@@ -385,9 +387,9 @@ export const INITIAL_50_QUESTS: GachaQuest[] = [
   {
     id: 'normal_17',
     name: '⚔️ Divine Searing Forge',
-    desc: 'Level up any weapon structure to LEVEL 60.',
+    desc: 'Raise any weapon to level 40.',
     type: 'level_weapon_high',
-    targetValue: 60,
+    targetValue: 40,
     currentValue: 1,
     rewardTokens: 1600,
     rewardMora: 25000,
@@ -397,9 +399,9 @@ export const INITIAL_50_QUESTS: GachaQuest[] = [
   {
     id: 'normal_18',
     name: '⚔️ Grandmaster Armaments Zenith',
-    desc: 'Boost any equipped weapon in slot to LEVEL 80.',
+    desc: `Raise any weapon to the maximum level of ${MAX_WEAPON_QUEST_LEVEL}.`,
     type: 'level_weapon_high',
-    targetValue: 80,
+    targetValue: MAX_WEAPON_QUEST_LEVEL,
     currentValue: 1,
     rewardTokens: 3200,
     rewardMora: 60000,
@@ -505,7 +507,7 @@ export const INITIAL_50_QUESTS: GachaQuest[] = [
   {
     id: 'normal_27',
     name: '⚔️ Novice Challenger Paths',
-    desc: 'Level up 4 different heroes to level 20 or higher.',
+    desc: 'Unlock 4 different heroes on your roster.',
     type: 'own_chars',
     targetValue: 4,
     currentValue: 1,
@@ -517,7 +519,7 @@ export const INITIAL_50_QUESTS: GachaQuest[] = [
   {
     id: 'normal_28',
     name: '⚔️ Seasoned Elite Combatants',
-    desc: 'Boost at least 6 characters up to Level 45 in the matrix.',
+    desc: 'Have at least 6 different heroes on your roster.',
     type: 'own_chars',
     targetValue: 6,
     currentValue: 1,
@@ -577,7 +579,7 @@ export const INITIAL_50_QUESTS: GachaQuest[] = [
   {
     id: 'normal_33',
     name: '⚔️ Pantheon of Aetheria',
-    desc: 'Completely unlock all 12 playable characters inside the index.',
+    desc: 'Unlock 12 different playable characters in the index.',
     type: 'own_chars',
     targetValue: 12,
     currentValue: 1,
@@ -589,10 +591,10 @@ export const INITIAL_50_QUESTS: GachaQuest[] = [
   {
     id: 'normal_34',
     name: '⚔️ Searing Blade Overlord',
-    desc: 'Raise 3 weapons to level 70 or higher on the forge.',
+    desc: `Raise 3 different weapons to level ${MAX_WEAPON_QUEST_LEVEL} at the forge.`,
     type: 'level_weapon_high',
-    targetValue: 70,
-    currentValue: 1,
+    targetValue: 3,
+    currentValue: 0,
     rewardTokens: 5000,
     rewardMora: 80000,
     completed: false,
@@ -638,7 +640,7 @@ export const INITIAL_50_QUESTS: GachaQuest[] = [
   },
   {
     id: 'story_q_3',
-    name: '📖 Defeat Ancient Dragon',
+    name: '📖 Defeat the Tempest Thunderbird',
     desc: 'Vanquish the Tempest Thunderbird in Chapter 3 stage 5.',
     type: 'story_defeat_boss',
     targetValue: 1,
@@ -652,7 +654,7 @@ export const INITIAL_50_QUESTS: GachaQuest[] = [
   {
     id: 'story_q_4',
     name: '📖 Finish Story Chapter 3',
-    desc: 'Complete all stages in Chapter 3: Ancient Aetheria.',
+    desc: 'Complete all stages in Chapters 1 through 3 of the Story Campaign.',
     type: 'story_clear_chapter',
     targetValue: 3,
     currentValue: 0,

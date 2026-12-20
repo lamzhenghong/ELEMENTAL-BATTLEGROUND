@@ -49,6 +49,17 @@ export const getBossPhaseEvents = (hpPct: number, seenKeys: Set<string>) => {
   return events;
 };
 
+export const getBossPhase = (hpRatio: number): 1 | 2 | 3 =>
+  hpRatio <= 0.25 ? 3 : hpRatio <= 0.50 ? 2 : 1;
+
+// A burst can cross several thresholds. Consume all of them, but only announce
+// the resulting state, never an obsolete phase or a victory-frame warning.
+export function getBossMilestone(hpRatio: number, seenKeys: Set<string>) {
+  if (hpRatio <= 0) return null;
+  const crossed = getBossPhaseEvents(hpRatio, seenKeys);
+  return crossed[crossed.length - 1] ?? null;
+}
+
 export const NORMAL_WEATHER_ROTATION = ['Sunny', 'Rain', 'Thunderstorm', 'Snow'] as const;
 export type NormalWeather = typeof NORMAL_WEATHER_ROTATION[number];
 export type RareWeather = 'Eclipse' | 'Aurora' | 'Meteor Shower' | 'Blossom Wind' | 'Blood Moon';

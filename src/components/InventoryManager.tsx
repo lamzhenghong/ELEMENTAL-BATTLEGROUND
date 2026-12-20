@@ -19,7 +19,6 @@ import {
   getEligibleFusionArtifacts
 } from '../utils/artifactFusion';
 import {
-  getRecommendedArtifactSet,
   recommendArtifactsForCharacter
 } from '../utils/artifactAutoEquip';
 import {
@@ -80,6 +79,7 @@ interface InventoryManagerProps {
   onLockArtifact?: (artId: string, lockState: boolean) => void;
   onDeleteArtifact?: (artId: string) => void;
   onAwardArtifacts?: (artifacts: Artifact[]) => void;
+  fusionReservedIds?: ReadonlySet<string>;
   onFuseArtifacts?: (consumeArtifactIds: string[], upgradedArtifact: Artifact, costMora: number, costGems: number) => ForgeOperationResult;
   onModifyCurrencies: (gemsDiff: number, moraDiff: number) => void;
   onUpgradeWeapon?: (weaponUid: string) => ForgeOperationResult;
@@ -108,13 +108,14 @@ export default function InventoryManager({
   onLockArtifact,
   onDeleteArtifact,
   onAwardArtifacts,
+  fusionReservedIds,
   onFuseArtifacts,
   onModifyCurrencies,
   onUpgradeWeapon,
   onShowAlert,
   onAddItems,
   characterPortraits = {},
-  devCheatsEnabled = true,
+  devCheatsEnabled = false,
   language = 'en',
   lowGraphics = false,
 }: InventoryManagerProps) {
@@ -386,12 +387,12 @@ export default function InventoryManager({
   const handleAutoEquip = () => {
     if (!onEquipArtifact) return;
 
-    const targetSet = getRecommendedArtifactSet(selectedChar.role);
     const recommendations = recommendArtifactsForCharacter({
       artifacts: inventoryArtifacts,
       characterId: selectedChar.id,
       role: selectedChar.role
     });
+    const changedSets = new Set<string>();
     let equippedCount = 0;
 
     (['helmet', 'hands', 'leg', 'shoe'] as ArtifactSlot[]).forEach(slot => {
@@ -401,6 +402,7 @@ export default function InventoryManager({
 
       if (bestArt.id !== currentArtId) {
         onEquipArtifact(selectedChar.id, slot, bestArt.id);
+        changedSets.add(bestArt.set);
         equippedCount++;
       }
     });
@@ -409,14 +411,14 @@ export default function InventoryManager({
 
     if (equippedCount > 0) {
       onShowAlert(
-        "Artifact Set Auto-Equipped!",
-        `Auto-selected the highest value ${targetSet} set artifacts for ${selectedChar.name} (${selectedChar.role.toUpperCase()}).`,
+        `${selectedChar.name} · ${equippedCount} ${equippedCount === 1 ? 'slot' : 'slots'} updated`,
+        Array.from(changedSets).join(' / '),
         "success"
       );
     } else {
       onShowAlert(
-        "Already optimal!",
-        `${selectedChar.name} already has the best available ${targetSet} artifacts equipped.`,
+        Object.keys(recommendations).length ? "No upgrades available" : "No available artifacts",
+        "Auto-Equip leaves other heroes' gear in place.",
         "info"
       );
     }
@@ -511,7 +513,7 @@ export default function InventoryManager({
     >
       <div className="relative my-auto max-h-[calc(100dvh-1.5rem)] w-full max-w-[min(24rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border border-red-500/40 bg-[#0b0f19] p-4 text-center shadow-[0_10px_45px_rgba(239,68,68,0.35)] sm:p-6">
         <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full border border-red-500/30 bg-red-500/10 sm:h-12 sm:w-12">
-          <Trash2 className="h-5 w-5 animate-pulse text-red-450 sm:h-6 sm:w-6" />
+          <Trash2 className="h-5 w-5 animate-pulse text-red-400 sm:h-6 sm:w-6" />
         </div>
         <div className="mt-3 space-y-2 sm:mt-4">
           <h3 id="artifact-salvage-confirm-title" className="font-display text-sm font-black uppercase tracking-wider text-slate-100 sm:text-md">
@@ -530,7 +532,7 @@ export default function InventoryManager({
               setSalvageConfirmArtifactId(null);
               onShowAlert("Artifact Salvaged!", "Successfully salvaged and removed artifact from database registry.", "success");
             }}
-            className="flex-1 cursor-pointer rounded-lg bg-red-650 py-2.5 text-[10px] font-black uppercase tracking-wider text-white transition-transform hover:bg-red-600 active:scale-95"
+            className="flex-1 cursor-pointer rounded-lg bg-red-700 py-2.5 text-[10px] font-black uppercase tracking-wider text-white transition-transform hover:bg-red-600 active:scale-95"
           >
             Confirm
           </button>
@@ -539,7 +541,7 @@ export default function InventoryManager({
               AetheriaAudioEngine.playClick();
               setSalvageConfirmArtifactId(null);
             }}
-            className="flex-1 cursor-pointer rounded-lg border border-white/5 bg-slate-800 py-2.5 text-[10px] font-black uppercase tracking-wider text-slate-200 transition-transform hover:bg-slate-750 active:scale-95"
+            className="flex-1 cursor-pointer rounded-lg border border-white/5 bg-slate-800 py-2.5 text-[10px] font-black uppercase tracking-wider text-slate-200 transition-transform hover:bg-slate-700 active:scale-95"
           >
             Cancel
           </button>
@@ -551,22 +553,19 @@ export default function InventoryManager({
   return (
     <div className="bg-[#0b0f19]/85 border border-white/10 rounded-xl overflow-hidden h-full flex flex-col min-h-[600px] shadow-[0_10px_40px_rgba(0,0,0,0.6)] backdrop-blur-md" id="inv_main_frame">
       {/* Header bar */}
-      <div className="bg-black/40 p-6 border-b border-white/10 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-6">
+      <div className="bg-black/40 p-3 lg:p-5 border-b border-white/10 flex flex-wrap justify-between items-center gap-2">
         <div>
           <div className="flex items-center gap-2.5">
             <span className="w-3 h-3 rounded-full bg-cyan-400 animate-pulse"></span>
             <h2 className="text-lg font-black text-slate-100 uppercase tracking-widest font-display">Forge</h2>
           </div>
-          <p className="text-xs text-slate-400 mt-1 uppercase font-mono tracking-wider">
-            Elevate playable combat stats, optimize weapon slot combinations, and reinforce active loadouts.
-          </p>
         </div>
 
         {/* Currency summary & triggers */}
         <div className="flex flex-wrap items-center gap-4">
           <div className="bg-black/30 border border-white/10 px-4 py-2 rounded-lg flex items-center gap-2.5">
             <Coins className="w-4 h-4 text-[#fbbf24]" />
-            <span className="text-xs text-slate-400 font-mono uppercase">Mora Gold:</span>
+            <span className="text-xs text-slate-400 font-mono uppercase">Mora</span>
             <span className="text-sm font-black text-amber-400 font-mono">{mora.toLocaleString()}</span>
           </div>
 
@@ -583,12 +582,12 @@ export default function InventoryManager({
       </div>
 
       {/* Main split dashboard pane */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-3 gap-6 p-6">
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-3 gap-3 lg:gap-5 p-3 lg:p-5">
         
         {/* Left column selection list (Roster and Filters) */}
-        <div className="bg-[#060811]/45 border border-white/10 rounded-xl p-5 space-y-5 flex flex-col justify-between">
-          <div className="space-y-5">
-            <div className="menu-tab-rail w-full grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-black/45 p-1">
+        <div className="bg-[#060811]/45 border border-white/10 rounded-xl p-2 lg:p-4 space-y-3 flex flex-col justify-between min-w-0">
+          <div className="space-y-3">
+            <div className="menu-tab-rail w-full grid grid-cols-2 min-[500px]:grid-cols-4 lg:grid-cols-2 gap-1 rounded-lg border border-white/10 bg-black/45 p-1">
               <SlidingTabMarker selection={activeTab} />
               <button
                 aria-pressed={activeTab === 'characters'}
@@ -597,7 +596,7 @@ export default function InventoryManager({
                   AetheriaAudioEngine.playClick();
                 }}
                 className={`w-full rounded-md px-2 py-2.5 text-center text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer sm:text-[10px] ${
-                  activeTab === 'characters' ? 'bg-amber-400 text-slate-955 font-black' : 'text-slate-400 hover:text-slate-200'
+                  activeTab === 'characters' ? 'bg-amber-400 text-slate-950 font-black' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 Roster
@@ -609,7 +608,7 @@ export default function InventoryManager({
                   AetheriaAudioEngine.playClick();
                 }}
                 className={`w-full rounded-md px-2 py-2.5 text-center text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer sm:text-[10px] ${
-                  activeTab === 'weapons' ? 'bg-amber-400 text-slate-955 font-black' : 'text-slate-400 hover:text-slate-200'
+                  activeTab === 'weapons' ? 'bg-amber-400 text-slate-950 font-black' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 Armaments
@@ -621,7 +620,7 @@ export default function InventoryManager({
                   AetheriaAudioEngine.playClick();
                 }}
                 className={`w-full rounded-md px-2 py-2.5 text-center text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer sm:text-[10px] ${
-                  activeTab === 'artifacts' ? 'bg-amber-400 text-slate-955 font-black' : 'text-slate-400 hover:text-slate-200'
+                  activeTab === 'artifacts' ? 'bg-amber-400 text-slate-950 font-black' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 Artifacts
@@ -633,7 +632,7 @@ export default function InventoryManager({
                   AetheriaAudioEngine.playClick();
                 }}
                 className={`w-full rounded-md px-2 py-2.5 text-center text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer sm:text-[10px] ${
-                  activeTab === 'items' ? 'bg-amber-400 text-slate-955 font-black' : 'text-slate-400 hover:text-slate-200'
+                  activeTab === 'items' ? 'bg-amber-400 text-slate-950 font-black' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 Augments
@@ -718,7 +717,7 @@ export default function InventoryManager({
                   <div className="space-y-3 bg-black/35 p-3 rounded-lg border border-white/5">
                     {/* Slot Filter */}
                 <div className="flex flex-col gap-1">
-                  <span className="text-[9px] font-black text-slate-450 uppercase tracking-widest pl-1">Slot:</span>
+                  <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest pl-1">Slot:</span>
                   <div className="flex flex-wrap gap-1">
                     {(['all', 'helmet', 'hands', 'leg', 'shoe'] as const).map((s) => (
                       <button
@@ -728,7 +727,7 @@ export default function InventoryManager({
                           AetheriaAudioEngine.playClick();
                         }}
                         className={`px-2 py-1 text-[9px] font-bold rounded uppercase tracking-wider transition-all ${
-                          artSlotFilter === s ? 'bg-amber-400 text-slate-955 font-black' : 'bg-black/40 text-slate-400 hover:text-slate-200 border border-white/5'
+                          artSlotFilter === s ? 'bg-amber-400 text-slate-950 font-black' : 'bg-black/40 text-slate-400 hover:text-slate-200 border border-white/5'
                         }`}
                       >
                         {s}
@@ -739,7 +738,7 @@ export default function InventoryManager({
 
                 {/* Set Filter */}
                 <div className="flex flex-col gap-1">
-                  <span className="text-[9px] font-black text-slate-455 uppercase tracking-widest pl-1">Set:</span>
+                  <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest pl-1">Set:</span>
                   <div className="flex flex-wrap gap-1">
                     {(['all', 'Vanguard', 'Guardian', 'Celestial', 'Chrono'] as const).map((setOpt) => (
                       <button
@@ -749,7 +748,7 @@ export default function InventoryManager({
                           AetheriaAudioEngine.playClick();
                         }}
                         className={`px-2 py-1 text-[9px] font-bold rounded uppercase tracking-wider transition-all ${
-                          artSetFilter === setOpt ? 'bg-amber-400 text-slate-955 font-black' : 'bg-black/40 text-slate-400 hover:text-slate-200 border border-white/5'
+                          artSetFilter === setOpt ? 'bg-amber-400 text-slate-950 font-black' : 'bg-black/40 text-slate-400 hover:text-slate-200 border border-white/5'
                         }`}
                       >
                         {setOpt}
@@ -760,7 +759,7 @@ export default function InventoryManager({
 
                 {/* Rarity Filter */}
                 <div className="flex flex-col gap-1">
-                  <span className="text-[9px] font-black text-slate-450 uppercase tracking-widest pl-1">Rarity:</span>
+                  <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest pl-1">Rarity:</span>
                   <div className="flex gap-1.5">
                     {(['all', 5, 4, 3] as const).map((r) => (
                       <button
@@ -770,7 +769,7 @@ export default function InventoryManager({
                           AetheriaAudioEngine.playClick();
                         }}
                         className={`flex-1 text-center py-1 text-[9px] font-black rounded uppercase tracking-wider transition-all ${
-                          artRarityFilter === r ? 'bg-amber-400 text-slate-955 font-black' : 'bg-black/40 text-slate-455 hover:text-slate-250 border border-white/5'
+                          artRarityFilter === r ? 'bg-amber-400 text-slate-950 font-black' : 'bg-black/40 text-slate-400 hover:text-slate-200 border border-white/5'
                         }`}
                       >
                         {r === 'all' ? 'All' : r === 5 ? 'Legendary' : r === 4 ? 'Rare' : 'Common'}
@@ -797,8 +796,8 @@ export default function InventoryManager({
                         }}
                         className={`flex-1 text-center py-2 text-xs font-black rounded uppercase tracking-wider cursor-pointer transition-all ${
                           isSelected
-                            ? 'bg-amber-400 text-slate-955 font-black'
-                            : 'bg-black/40 text-slate-400 hover:text-slate-250 border border-white/5'
+                            ? 'bg-amber-400 text-slate-950 font-black'
+                            : 'bg-black/40 text-slate-400 hover:text-slate-200 border border-white/5'
                         }`}
                       >
                         {r === 'all' ? 'ALL' : `${r}★`}
@@ -818,7 +817,7 @@ export default function InventoryManager({
                     const isSelected = elementFilter === el;
                     const colorClass = isSelected
                       ? 'bg-indigo-500 text-slate-950 font-black border-indigo-400/30'
-                      : 'bg-black/40 text-slate-350 hover:bg-black/70 border-white/5';
+                      : 'bg-black/40 text-slate-300 hover:bg-black/70 border-white/5';
                     
                     return (
                       <button
@@ -1085,8 +1084,8 @@ export default function InventoryManager({
 
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           {/* Rarity box */}
-                          <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 text-slate-955 font-black text-xs ${
-                            art.rarity === 5 ? 'bg-gradient-to-tr from-amber-600 to-amber-350 text-slate-950 font-black' :
+                          <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 font-black text-xs ${
+                            art.rarity === 5 ? 'bg-gradient-to-tr from-amber-600 to-amber-300 text-slate-950 font-black' :
                             art.rarity === 4 ? 'bg-gradient-to-tr from-purple-600 to-purple-400 text-white' :
                             'bg-gradient-to-tr from-blue-600 to-blue-400 text-white'
                           }`}>
@@ -1170,7 +1169,7 @@ export default function InventoryManager({
                       </div>
                       <div>
                         <h3 className="text-xl font-black text-slate-100 uppercase tracking-wide font-display">{selectedItem.name}</h3>
-                        <div className="text-xs text-slate-350 flex items-center gap-2.5 mt-1 font-mono uppercase">
+                        <div className="text-xs text-slate-300 flex items-center gap-2.5 mt-1 font-mono uppercase">
                           <span className={`font-extrabold ${rarityText}`}>{rarityLabel} Augment</span>
                           <span>•</span>
                           <span className="text-indigo-400 font-black">Quantity: x{selectedItem.count}</span>
@@ -1188,11 +1187,11 @@ export default function InventoryManager({
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="bg-white/5 border border-white/10 p-4 rounded-lg space-y-1">
                         <span className="text-[9px] font-black text-slate-500 uppercase tracking-wider block font-mono">Acquisition Source</span>
-                        <span className="text-xs text-slate-305 text-slate-300 font-bold block">Obtained from Combat Arena waves and quest milestones.</span>
+                        <span className="text-xs text-slate-300 font-bold block">Obtained from Combat Arena waves and quest milestones.</span>
                       </div>
                       <div className="bg-white/5 border border-white/10 p-4 rounded-lg space-y-1">
                         <span className="text-[9px] font-black text-slate-500 uppercase tracking-wider block font-mono">Utility Guide</span>
-                        <span className="text-xs text-slate-305 text-slate-300 font-bold block">Apply under the Roster panel to upgrade active heroes.</span>
+                        <span className="text-xs text-slate-300 font-bold block">Apply under the Roster panel to upgrade active heroes.</span>
                       </div>
                     </div>
                   </div>
@@ -1207,7 +1206,7 @@ export default function InventoryManager({
                 if (!activeArt) {
                   return (
                     <div className="flex-1 flex flex-col items-center justify-center text-center p-8 space-y-3">
-                      <Layers className="w-12 h-12 text-slate-650 animate-pulse" />
+                      <Layers className="w-12 h-12 text-slate-400 animate-pulse" />
                       <h3 className="text-base font-black text-slate-400 uppercase tracking-widest font-mono">No Artifacts Available</h3>
                       <p className="text-xs text-slate-500 max-w-xs font-mono lowercase">
                         grind waves in **artifact grind** mode inside the combat arena to secure random helmet, hands, leg, and shoe artifact drops!
@@ -1222,15 +1221,10 @@ export default function InventoryManager({
                   ? PLAYABLE_CHARACTERS.find(c => c.id === activeArt.equippedTo)?.name || activeArt.equippedTo 
                   : null;
                 const fusionRule = getArtifactFusionRule(activeArt.rarity);
-                const eligibleFusionArtifacts = getEligibleFusionArtifacts(inventoryArtifacts, activeArt);
-                const fusionArtifacts = activeArt.isLocked || activeArt.equippedTo
-                  ? []
-                  : [
-                      activeArt,
-                      ...eligibleFusionArtifacts.filter(art => art.id !== activeArt.id)
-                    ].slice(0, 3);
+                const fusionArtifacts = getEligibleFusionArtifacts(inventoryArtifacts, activeArt, fusionReservedIds);
                 const fusionAvailability = getArtifactFusionAvailability({
                   artifact: activeArt,
+                  reservedIds: fusionReservedIds,
                   matchingArtifactCount: fusionArtifacts.length,
                   mora,
                   aetherGems,
@@ -1262,7 +1256,7 @@ export default function InventoryManager({
                       {/* Header: Artifact detail profile */}
                       <div className="artifact-detail-header flex min-w-0 items-center gap-3 border-b border-white/10 pb-3">
                         <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-lg shadow-[0_0_18px_rgba(0,0,0,0.55)] ring-1 ring-white/15 ${
-                          activeArt.rarity === 5 ? 'bg-gradient-to-tr from-amber-600 to-amber-300 text-slate-955 font-black' :
+                          activeArt.rarity === 5 ? 'bg-gradient-to-tr from-amber-600 to-amber-300 text-slate-950 font-black' :
                           activeArt.rarity === 4 ? 'bg-gradient-to-tr from-purple-600 to-purple-400 text-white' :
                           'bg-gradient-to-tr from-blue-600 to-blue-400 text-white'
                         }`}>
@@ -1318,11 +1312,11 @@ export default function InventoryManager({
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           <div className="bg-white/5 border border-white/10 p-3 rounded-lg">
                             <span className="text-[9px] font-black text-slate-400 uppercase tracking-wider block font-mono">2-Piece Effect</span>
-                            <span className="text-xs text-slate-250 font-bold block mt-1">{setInfo.desc2pc}</span>
+                            <span className="text-xs text-slate-200 font-bold block mt-1">{setInfo.desc2pc}</span>
                           </div>
                           <div className="bg-white/5 border border-white/10 p-3 rounded-lg">
                             <span className="text-[9px] font-black text-slate-400 uppercase tracking-wider block font-mono">4-Piece Effect</span>
-                            <span className="text-xs text-amber-305 text-amber-300 font-extrabold block mt-1">{setInfo.desc4pc}</span>
+                            <span className="text-xs text-amber-300 font-extrabold block mt-1">{setInfo.desc4pc}</span>
                           </div>
                         </div>
                       </div>
@@ -1383,7 +1377,7 @@ export default function InventoryManager({
                             <Sparkles className="w-4 h-4" />
                             Artifact Fusion
                           </h4>
-                          <p className="text-[10px] text-slate-450 font-mono uppercase mt-1">
+                          <p className="text-[10px] text-slate-400 font-mono uppercase mt-1">
                             {canFuseArtifact ? 'Ready to fuse.' : fusionBlockReason}
                           </p>
                         </div>
@@ -1411,7 +1405,7 @@ export default function InventoryManager({
 
                       {showArtifactFusion && (
                         <section id="artifact-fusion-panel" aria-label="Artifact Fusion Details" className="space-y-3 border-t border-amber-400/15 pt-3">
-                          <p className="text-[10px] text-slate-450 font-mono uppercase">Same exact artifact name, set, slot, and tier only.</p>
+                          <p className="text-[10px] text-slate-400 font-mono uppercase">Match name, set, slot, and tier. Saved team gear is excluded.</p>
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <div className="bg-white/5 border border-white/10 rounded-lg p-2">
                               <span className="block text-[8px] text-slate-500 font-black uppercase tracking-wider">Matching Copies</span>
@@ -1443,6 +1437,7 @@ export default function InventoryManager({
                               }
                               const fusionRequest = createArtifactFusionRequest({
                                 artifact: activeArt,
+                                reservedIds: fusionReservedIds,
                                 fusionArtifacts,
                                 mora,
                                 aetherGems,
@@ -1528,7 +1523,7 @@ export default function InventoryManager({
                   <span>•</span>
                   <span className="text-cyan-400 font-bold">{selectedChar.element}</span>
                   <span>•</span>
-                  <span className="text-purple-455 font-bold text-purple-300">{selectedChar.weaponType}</span>
+                  <span className="font-bold text-purple-300">{selectedChar.weaponType}</span>
                   <span>•</span>
                   <span className="text-amber-400 font-extrabold bg-amber-400/10 px-2.5 py-0.5 border border-amber-400/20 rounded">PORTRAIT P{pLvl}</span>
                 </div>
@@ -1709,10 +1704,10 @@ export default function InventoryManager({
                 className={`${
                   charLevel >= 80
                     ? 'bg-slate-800 text-slate-500 border-slate-700 shadow-none cursor-not-allowed border-slate-700 shadow-none'
-                    : 'bg-amber-400 hover:bg-amber-350 text-slate-950 shadow-[0_0_15px_rgba(251,191,36,0.30)] border-amber-300/30'
+                    : 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-[0_0_15px_rgba(251,191,36,0.30)] border-amber-300/30'
                 } font-black text-xs uppercase tracking-widest px-6 py-3 rounded-lg flex items-center gap-2 transition-all active:scale-95 cursor-pointer border`}
               >
-                <ArrowUpCircle className="w-5 h-5 text-slate-95" />
+                <ArrowUpCircle className="w-5 h-5 text-current" />
                 {charLevel === 50 ? <span>Ascend</span> : <span>Level Up</span>}
                 <span className="text-[10px] opacity-75">{charLevel >= 80 ? 'Maxed' : `Lv. ${charLevel + 1}`}</span>
               </button>
@@ -1752,7 +1747,7 @@ export default function InventoryManager({
                   <button
                     type="button"
                     onClick={handleAutoEquip}
-                    title={`Auto-equip best artifacts for ${selectedChar.role} role`}
+                    title="Auto-equip from this hero's current gear and unequipped artifacts"
                     className="bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 text-[10px] font-black uppercase tracking-wider px-3 py-1.5 rounded-lg transition-all shadow-[0_0_12px_rgba(251,191,36,0.25)] cursor-pointer flex items-center gap-1.5 shrink-0"
                   >
                     <span>⚡</span>
@@ -1812,11 +1807,11 @@ export default function InventoryManager({
 
                   return (
                     <div key={slot} className="bg-black/35 border border-white/10 rounded-xl p-4 space-y-3 relative overflow-hidden flex flex-col justify-between">
-                      <div className="flex justify-between items-start">
+                      <div className="flex flex-wrap justify-between items-center gap-2">
                         <div className="flex items-center gap-2">
                           <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-black text-xs ${
                             art ? (
-                              art.rarity === 5 ? 'bg-gradient-to-tr from-amber-600 to-amber-350 text-slate-955 font-black' :
+                              art.rarity === 5 ? 'bg-gradient-to-tr from-amber-600 to-amber-300 text-slate-950 font-black' :
                               art.rarity === 4 ? 'bg-gradient-to-tr from-purple-600 to-purple-400 text-white' :
                               'bg-gradient-to-tr from-blue-600 to-blue-400 text-white'
                             ) : 'bg-white/5 text-slate-500 border border-white/5'
@@ -1840,7 +1835,7 @@ export default function InventoryManager({
                                 onLockArtifact && onLockArtifact(art.id, !art.isLocked);
                                 AetheriaAudioEngine.playClick();
                               }}
-                              className="p-1 hover:bg-white/5 rounded text-slate-450 hover:text-white"
+                              className="size-11 grid place-items-center hover:bg-white/5 rounded text-slate-400 hover:text-white"
                               title={art.isLocked ? "Unlock" : "Lock"}
                             >
                               {art.isLocked ? <Lock className="w-3.5 h-3.5 text-amber-400" /> : <Unlock className="w-3.5 h-3.5 text-slate-500" />}
@@ -1850,7 +1845,7 @@ export default function InventoryManager({
                                 onEquipArtifact && onEquipArtifact(selectedChar.id, slot, null);
                                 AetheriaAudioEngine.playClick();
                               }}
-                              className="text-[9px] bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-500/20 px-1.5 py-0.5 rounded font-black uppercase font-mono transition-all"
+                              className="min-h-11 text-[11px] bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-500/20 px-2 py-1 rounded font-black uppercase font-mono transition-all"
                             >
                               Remove
                             </button>
@@ -1864,7 +1859,7 @@ export default function InventoryManager({
                               setArtifactEquipSearch('');
                               AetheriaAudioEngine.playClick();
                             }}
-                            className="text-[9px] bg-amber-400 hover:bg-amber-350 text-slate-950 px-2 py-0.5 rounded font-black uppercase font-mono transition-all"
+                            className="min-h-11 text-[11px] bg-amber-400 hover:bg-amber-300 text-slate-950 px-4 py-1 rounded font-black uppercase font-mono transition-all"
                           >
                             Equip
                           </button>
@@ -1887,7 +1882,7 @@ export default function InventoryManager({
                                 setActiveEquipSlot(null);
                                 AetheriaAudioEngine.playClick();
                               }}
-                              className="text-[10px] text-slate-400 hover:text-white"
+                              className="min-h-11 px-2 text-xs text-slate-300 hover:text-white"
                             >
                               Cancel
                             </button>
@@ -1912,7 +1907,7 @@ export default function InventoryManager({
 
                               if (compatibleArts.length === 0) {
                                 return (
-                                  <div className="text-[9px] text-slate-550 text-slate-500 italic py-2 text-center uppercase">
+                                  <div className="text-[9px] text-slate-400 italic py-2 text-center uppercase">
                                     No compatible artifacts in inventory
                                   </div>
                                 );

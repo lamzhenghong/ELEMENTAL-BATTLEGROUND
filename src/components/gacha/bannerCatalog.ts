@@ -1,3 +1,5 @@
+import { heroIllustrations } from '../../data/heroArtwork';
+
 export interface BannerArtworkLayout {
   desktopPosition: string;
   mobilePosition: string;
@@ -19,10 +21,7 @@ export interface BannerDetails {
 }
 
 const bannerImages = {
-  aurelia: new URL('../../../assets/aurelia_banner.jpg', import.meta.url).href,
-  kaelen: new URL('../../../assets/kaelen_banner.jpg', import.meta.url).href,
-  maelis: new URL('../../../assets/maelis_banner.jpg', import.meta.url).href,
-  veyra: new URL('../../../assets/veyra_banner.jpg', import.meta.url).href,
+  ...heroIllustrations,
   standard_banner: new URL('../../../assets/standard_banner.jpg', import.meta.url).href,
   weapon: new URL('../../../assets/weapon_banner.jpg', import.meta.url).href
 } as const;

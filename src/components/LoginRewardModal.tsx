@@ -217,7 +217,7 @@ export default function LoginRewardModal({
                       <button
                         type="button"
                         onClick={() => handleClaim(day)}
-                        className="w-full py-1.5 bg-amber-400 hover:bg-amber-350 text-slate-950 font-black text-[9.5px] rounded-sm uppercase tracking-widest transition-all hover:scale-[1.04] active:scale-[0.96] cursor-pointer"
+                        className="w-full py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[9.5px] rounded-sm uppercase tracking-widest transition-all hover:scale-[1.04] active:scale-[0.96] cursor-pointer"
                       >
                         CLAIM NOW
                       </button>

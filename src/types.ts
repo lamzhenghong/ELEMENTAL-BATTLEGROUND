@@ -173,7 +173,24 @@ export interface SavedTeamBuild {
   damageSkin: string;
 }
 
+export interface RogueRun {
+  currentRoomIdx: number;
+  runPartyIds: string[];
+  partyHp: Record<string, number>;
+  partyUlt: Record<string, number>;
+  activeBuffs: string[];
+  offeredBuffs: string[];
+  roomBuffChosen: boolean;
+  roomCompleted: boolean;
+  runFinished: 'victory' | 'defeat' | null;
+  runStartedAt: number;
+  completedRunDurationSecs: number | null;
+  completedRunIsNewRecord: boolean;
+}
+
 export interface SaveState {
+  // Undefined predates the integrated checkpoint. Null explicitly closes any legacy run.
+  rogueRun?: RogueRun | null;
   savedTeamBuilds?: SavedTeamBuild[];
   mora: number;
   aetherGems: number;

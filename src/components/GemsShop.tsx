@@ -12,6 +12,7 @@ import { SaveState, Artifact, ArtifactSlot, ArtifactSet } from '../types';
 import { ARTIFACT_SETS, ARTIFACT_NAMES } from '../data/artifacts';
 import { AetheriaAudioEngine } from '../utils/audio';
 import type { RewardRevealEvent } from '../utils/rewardReveal';
+import { getShopForOffer, getShopHour, refreshShopForHour } from '../utils/shopRotation';
 
 // Seeded random number generator for deterministic hourly rotation
 class SeededRandom {
@@ -61,6 +62,7 @@ interface GemsShopProps {
 }
 
 interface PendingPurchase {
+  hour: number;
   itemId: string;
   itemName: string;
   price: number;
@@ -77,7 +79,8 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
   const pendingPurchasesRef = useRef<Map<string, PendingPurchase>>(new Map());
   
   // Current hour index
-  const currentHourBlock = Math.floor(Date.now() / (1000 * 60 * 60));
+  const currentHourBlock = getShopHour();
+  const stock = refreshShopForHour(saveState, currentHourBlock);
 
   // Determine time remaining to next top-of-hour refresh
   useEffect(() => {
@@ -98,7 +101,8 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
     pendingPurchasesRef.current.forEach(pending => {
       if (saveState === pending.baselineSaveState) return;
 
-      const purchaseCommitted = (saveState.purchasedShopItemIds || []).includes(pending.itemId);
+      const purchaseCommitted = saveState.lastShopRefreshHour === pending.hour
+        && (saveState.purchasedShopItemIds || []).includes(pending.itemId);
       const artifactCommitted = !pending.artifactId
         || (saveState.inventoryArtifacts || []).some(artifact => artifact.id === pending.artifactId);
       pendingPurchasesRef.current.delete(pending.itemId);
@@ -106,12 +110,12 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
 
       onShowAlert(`Successfully purchased ${pending.itemName}!`, `Spent ${pending.price} Aether Gems.`, 'success');
       onRewardReveal?.([{
-        id: `shop-reward-${currentHourBlock}-${pending.itemId}`,
+        id: `shop-reward-${pending.hour}-${pending.itemId}`,
         kind: pending.rewardKind,
         quantity: pending.rewardQuantity,
       }], pending.sourceAnchor);
     });
-  }, [currentHourBlock, onRewardReveal, onShowAlert, saveState]);
+  }, [onRewardReveal, onShowAlert, saveState]);
 
   // Generate deterministic items for the current hour
   const shopItems = useMemo(() => {
@@ -276,7 +280,8 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
 
   // Handle Purchasing an Item
   const handlePurchase = (item: ShopItem) => {
-    if ((saveState.purchasedShopItemIds || []).includes(item.id)) return;
+    if (currentHourBlock !== getShopHour() || stock.lastShopRefreshHour !== currentHourBlock) return;
+    if ((stock.purchasedShopItemIds || []).includes(item.id)) return;
     if (pendingPurchasesRef.current.has(item.id)) return;
 
     const unlockedSkins = saveState.unlockedDamageSkins || ['Default'];
@@ -304,6 +309,7 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
       } satisfies Artifact
       : undefined;
     const pending: PendingPurchase = {
+      hour: currentHourBlock,
       itemId: item.id,
       itemName: item.name,
       price: item.price,
@@ -317,44 +323,43 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
     pendingPurchasesRef.current.set(item.id, pending);
 
     onUpdateSaveState(prev => {
-      const purchased = [...(prev.purchasedShopItemIds || [])];
+      const offer = getShopForOffer(prev, currentHourBlock, getShopHour());
+      if (!offer) return prev;
+      const purchased = [...(offer.purchasedShopItemIds || [])];
       
       // Prevent double buying in the same hour
       if (purchased.includes(item.id)) return prev;
       if (prev.aetherGems < item.price) return prev;
       if (item.type === 'skin' && item.skinId && (prev.unlockedDamageSkins || ['Default']).includes(item.skinId)) return prev;
 
-      const currentGems = prev.aetherGems - item.price;
-      purchased.push(item.id);
-
-      let updatedArtifacts = prev.inventoryArtifacts ? [...prev.inventoryArtifacts] : [];
-      let updatedItems = [...prev.inventoryItems];
-      let updatedSkins = prev.unlockedDamageSkins ? [...prev.unlockedDamageSkins] : ['Default'];
-
-      if (item.type === 'material' && item.materialId && item.materialCount) {
-        // Add materials to inventory
-        updatedItems = updatedItems.map(invItem => {
-          if (invItem.id === item.materialId) {
-            return { ...invItem, count: invItem.count + (item.materialCount || 0) };
-          }
-          return invItem;
-        });
-      } else if (item.type === 'artifact' && item.artifactSet && item.artifactSlot && item.artifactRarity) {
-        if (pending.artifact) updatedArtifacts.push(pending.artifact);
+      // Resolve delivery against the current inventory before spending or consuming the slot.
+      let updatedItems = prev.inventoryItems;
+      let updatedArtifacts = prev.inventoryArtifacts;
+      let updatedSkins = prev.unlockedDamageSkins;
+      if (item.type === 'material') {
+        const quantity = item.materialCount ?? 0;
+        if (!item.materialId || !Number.isSafeInteger(quantity) || quantity <= 0) return prev;
+        const type = item.materialId === 'wit_exp' ? 'char_xp' : 'ascension';
+        const index = prev.inventoryItems.findIndex(row => row.id === item.materialId && row.type === type);
+        const stack = prev.inventoryItems[index];
+        if (!stack || !Number.isSafeInteger(stack.count + quantity)) return prev;
+        updatedItems = [...prev.inventoryItems];
+        updatedItems[index] = { ...stack, count: stack.count + quantity };
+      } else if (item.type === 'artifact' && pending.artifact) {
+        updatedArtifacts = [...(prev.inventoryArtifacts ?? []), pending.artifact];
       } else if (item.type === 'skin' && item.skinId) {
-        // Unlock damage skin
-        if (!updatedSkins.includes(item.skinId)) {
-          updatedSkins.push(item.skinId);
-        }
+        updatedSkins = [...(prev.unlockedDamageSkins ?? ['Default']), item.skinId];
+      } else {
+        return prev;
       }
 
       return {
-        ...prev,
-        aetherGems: currentGems,
+        ...offer,
+        aetherGems: prev.aetherGems - item.price,
         inventoryArtifacts: updatedArtifacts,
         inventoryItems: updatedItems,
         unlockedDamageSkins: updatedSkins,
-        purchasedShopItemIds: purchased
+        purchasedShopItemIds: [...purchased, item.id]
       };
     });
   };
@@ -386,7 +391,7 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
       {/* Shop Items Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {shopItems.map((item) => {
-          const isPurchased = (saveState.purchasedShopItemIds || []).includes(item.id);
+          const isPurchased = (stock.purchasedShopItemIds || []).includes(item.id);
           const canAfford = saveState.aetherGems >= item.price;
           const isOwnedSkin = item.type === 'skin' && item.skinId && (saveState.unlockedDamageSkins || ['Default']).includes(item.skinId);
           

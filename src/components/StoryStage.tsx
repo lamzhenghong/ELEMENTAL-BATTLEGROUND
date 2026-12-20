@@ -1,13 +1,19 @@
 import React from 'react';
 import { getStageSpec, getStoryModifier } from '../data/storyStages';
 import type { StoryChoiceSelections } from '../data/story';
-import { Star, X, ShieldAlert, Award, Swords, Sparkles, Coins } from 'lucide-react';
+import { Star, X, ShieldAlert, Swords } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { useGameOverlay } from './ui/useGameOverlay';
+import { getStoryPayout } from '../utils/storySettlement';
+import type { StoryProgress } from '../types';
+import StoryPayout from './StoryPayout';
 import { motion } from 'motion/react';
 import { formatCombatDuration } from '../utils/combatSessionPresentation';
 
 interface StoryStageProps {
   stageId: string;
   storyChoices: StoryChoiceSelections;
+  progress: StoryProgress;
   previousStars: number;
   bestClearSecs?: number;
   onDeploy: (stageId: string, isHardMode: boolean) => void;
@@ -15,19 +21,20 @@ interface StoryStageProps {
   isHardMode: boolean;
 }
 
-export default function StoryStage({ stageId, storyChoices, previousStars, bestClearSecs, onDeploy, onClose, isHardMode }: StoryStageProps) {
+export default function StoryStage({ stageId, storyChoices, progress, previousStars, bestClearSecs, onDeploy, onClose, isHardMode }: StoryStageProps) {
   const spec = getStageSpec(stageId, storyChoices);
   const location = 'location' in spec && typeof spec.location === 'string' ? spec.location : undefined;
   const modifier = spec.difficulty === 'Boss' ? undefined : getStoryModifier(stageId, storyChoices);
 
   // Hard mode adjustments
   const recommendedLvl = isHardMode ? spec.recommendedLevel + 20 : spec.recommendedLevel;
-  const gemsReward = isHardMode ? 0 : spec.firstClearRewards.gems; // Hard mode gets 2x mora/xp, no first clear gems
-  const moraReward = isHardMode ? spec.firstClearRewards.mora * 2 : spec.firstClearRewards.mora;
-  const charXpReward = isHardMode ? spec.firstClearRewards.charXp * 2 : spec.firstClearRewards.charXp;
+  const payout = getStoryPayout(progress, stageId, isHardMode, storyChoices);
+  useGameOverlay(true);
 
-  return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/80 p-2 backdrop-blur-md select-none sm:p-4">
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label={spec.name}
+      onKeyDown={event => { if (event.key === 'Escape') onClose(); }}
+      className="stage-preview fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/80 p-2 backdrop-blur-md select-none sm:p-4">
       <motion.div 
         initial={{ opacity: 0, scale: 0.95, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -48,20 +55,20 @@ export default function StoryStage({ stageId, storyChoices, previousStars, bestC
         </button>
 
         {/* Scrollable contents area */}
-        <div className="mb-3 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1 scrollbar-thin md:mb-4 md:space-y-6">
+        <div className="stage-preview__content mb-3 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1 scrollbar-thin md:mb-4 md:space-y-6">
           {/* Header */}
-          <div className="space-y-1.5 pr-8 text-left">
+          <div className="stage-preview__description space-y-1.5 pr-8 text-left">
             <div className="flex items-center gap-2">
               <span className={`text-[8.5px] font-black uppercase px-2 py-0.5 rounded ${
                 spec.difficulty === 'Boss' 
                   ? 'bg-rose-950/60 border border-rose-500/40 text-rose-400' 
                   : 'bg-indigo-950/60 border border-indigo-500/40 text-indigo-400'
               }`}>
-                {spec.difficulty === 'Boss' ? '👿 BOSS STAGE' : '⚔️ NORMAL STAGE'}
+                {spec.difficulty === 'Boss' ? 'Boss stage' : 'Battle stage'}
               </span>
               {isHardMode && (
                 <span className="text-[8.5px] font-black uppercase px-2 py-0.5 rounded bg-red-950 border border-red-500 text-red-300">
-                  🔴 HARD MODE
+                  HARD MODE
                 </span>
               )}
             </div>
@@ -79,7 +86,7 @@ export default function StoryStage({ stageId, storyChoices, previousStars, bestC
           </div>
 
           {modifier && (
-            <div className="border-l-2 border-sky-400 bg-sky-950/25 px-3 py-2.5 text-left">
+            <div className="stage-preview__modifier border-l-2 border-sky-400 bg-sky-950/25 px-3 py-2.5 text-left">
               <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-sky-300">
                 <ShieldAlert className="h-4 w-4 shrink-0" />
                 <span>{modifier.label}</span>
@@ -89,7 +96,7 @@ export default function StoryStage({ stageId, storyChoices, previousStars, bestC
           )}
 
           {/* Stats Summary Section */}
-          <div className="grid grid-cols-2 gap-3.5 bg-black/40 border border-white/5 p-3 rounded-xl text-xs font-mono text-left">
+          <div className="stage-preview__stats grid grid-cols-2 gap-3.5 bg-black/40 border border-white/5 p-3 rounded-xl text-xs font-mono text-left">
             <div className="space-y-0.5">
               <span className="text-slate-500 block text-[9.5px] uppercase font-bold">Recommended:</span>
               <span className="font-extrabold text-amber-400 text-sm">LV.{recommendedLvl}</span>
@@ -108,7 +115,7 @@ export default function StoryStage({ stageId, storyChoices, previousStars, bestC
           </div>
 
           {/* Star Objectives list */}
-          <div className="space-y-2 bg-slate-950/50 p-3.5 rounded-xl border border-white/5 text-left">
+          <div className="stage-preview__goals space-y-2 bg-slate-950/50 p-3.5 rounded-xl border border-white/5 text-left">
             <span className="text-[9.5px] text-slate-500 uppercase font-black tracking-widest block font-mono border-b border-white/5 pb-1">Stage Objectives:</span>
             <div className="space-y-1.5 mt-2">
               <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -142,51 +149,19 @@ export default function StoryStage({ stageId, storyChoices, previousStars, bestC
             </div>
           </div>
 
-          {/* First Clear Rewards */}
-          <div className="space-y-2 text-left">
-            <span className="text-[9.5px] text-slate-500 uppercase font-black tracking-widest block font-mono">
-              {isHardMode ? 'Stage Clear Drops:' : 'First Clear Rewards:'}
-            </span>
-            <div className="flex flex-wrap gap-2 mt-1">
-              {!isHardMode && gemsReward > 0 && (
-                <div className="bg-[#0b1529] border border-sky-500/20 px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 text-xs text-slate-200 shadow-sm shadow-sky-500/5">
-                  <Sparkles className="w-4 h-4 text-sky-400" />
-                  <span className="font-bold text-sky-400">+{gemsReward}</span>
-                  <span className="text-[10px] text-slate-400">Gems</span>
-                </div>
-              )}
-              <div className="bg-[#0b1529] border border-amber-500/20 px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 text-xs text-slate-200 shadow-sm">
-                <Coins className="w-4 h-4 text-amber-400" />
-                <span className="font-bold text-amber-400">+{moraReward.toLocaleString()}</span>
-                <span className="text-[10px] text-slate-400">Mora</span>
-              </div>
-              {charXpReward > 0 && (
-                <div className="bg-[#0b1529] border border-indigo-500/20 px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 text-xs text-slate-200 shadow-sm">
-                  <Award className="w-4 h-4 text-indigo-400" />
-                  <span className="font-bold text-indigo-400">+{charXpReward}</span>
-                  <span className="text-[10px] text-slate-400">Hero\'s Wit</span>
-                </div>
-              )}
-              {!isHardMode && spec.firstClearRewards.specialItem && (
-                <div className="bg-[#1e112c] border border-purple-500/20 px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 text-xs text-slate-200 shadow-sm w-full">
-                  <ShieldAlert className="w-4 h-4 text-purple-400" />
-                  <span className="font-bold text-purple-300 truncate">{spec.firstClearRewards.specialItem}</span>
-                  <span className="text-[9px] bg-purple-950 text-purple-300 border border-purple-500/30 px-1 py-0.5 rounded leading-none shrink-0 font-bold">1x UNIQUE</span>
-                </div>
-              )}
-            </div>
-          </div>
+          <StoryPayout payout={payout} />
         </div>
 
         {/* Deploy Action */}
         <button
-          onClick={() => onDeploy(stageId, isHardMode)}
-          className="flex min-h-12 w-full shrink-0 touch-manipulation items-center justify-center gap-2 rounded-lg bg-indigo-600 p-3 text-xs font-black uppercase tracking-widest text-white shadow-lg shadow-indigo-950/50 transition-all hover:bg-indigo-550 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 active:scale-98 sm:p-4"
+          autoFocus onClick={() => onDeploy(stageId, isHardMode)}
+          className="flex min-h-12 w-full shrink-0 touch-manipulation items-center justify-center gap-2 rounded-lg bg-indigo-600 p-3 text-xs font-black uppercase tracking-widest text-white shadow-lg shadow-indigo-950/50 transition-all hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 active:scale-98 sm:p-4"
         >
           <Swords className="w-4 h-4 text-white" />
           <span>START STORY BATTLE</span>
         </button>
       </motion.div>
-    </div>
+    </div>,
+    document.body,
   );
 }

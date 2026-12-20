@@ -32,7 +32,7 @@ assert.match(wikiSource, /char\.role === charRoleFilter/);
 
 const gachaSource = read('components/GachaSimulator.tsx');
 assert.match(gachaSource, /CharacterRoleBadge/);
-assert.match(gachaSource, /showSplashCharacter\?\.role/);
+assert.match(gachaSource, /hero\?\.role && <CharacterRoleBadge role=\{hero\.role\}/);
 assert.match(gachaSource, /featuredCharacter\?\.role/);
 
 const combatSource = read('components/CombatArena.tsx');

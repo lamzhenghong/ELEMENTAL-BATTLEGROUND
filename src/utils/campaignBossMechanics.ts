@@ -98,7 +98,6 @@ const tickState = (
   timers: Object.fromEntries(
     Object.entries(source.timers).map(([key, value]) => [key, value - combatSpeed]),
   ),
-  pullFrames: Math.max(0, (source.pullFrames ?? 0) - combatSpeed),
   recordedTargets: source.recordedTargets?.map((target) => ({ ...target })) ?? [],
 });
 
@@ -400,8 +399,13 @@ const stepSevenAnchorDominion = (
     ));
     if (context.phase >= 2) state.pullFrames = finalPhase ? 75 : 55;
   }
-  if (context.phase >= 2 && (state.pullFrames ?? 0) > 0) {
-    actions.push({ kind: 'pull', strength: context.phase === 3 ? 1.8 : 1.15 });
+  if (state.pullFrames && state.pullFrames > 0) {
+    // Charge the opening step and only the remaining fraction of the final step.
+    const elapsed = Math.min(state.pullFrames, context.combatSpeed);
+    state.pullFrames -= elapsed;
+    if (context.phase >= 2 && elapsed > 0) {
+      actions.push({ kind: 'pull', strength: (context.phase === 3 ? 1.8 : 1.15) * elapsed });
+    }
   }
   return actions;
 };

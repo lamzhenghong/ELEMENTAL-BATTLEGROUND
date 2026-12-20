@@ -1,4 +1,5 @@
 import type { ElementType } from '../types';
+import { COMBAT_TIME_EPSILON, remainingCombatTime } from './combatTiming';
 
 export type SpecialUltimateTargetClass = 'normal' | 'elite' | 'boss';
 
@@ -58,18 +59,23 @@ export interface SpecialUltimateEffectResult {
   events: SpecialUltimateEffectEvent[];
 }
 
-const BOILING_POINT_DURATION = 10;
+export const BOILING_POINT_DURATION = 10;
 const BOILING_POINT_STACKS = 5;
 const BOILING_POINT_DETONATION_MULTIPLIER = 1.5;
 const BOILING_POINT_BOSS_VULNERABILITY_DURATION = 4;
-const LIVING_STORM_DURATION = 12;
+export const LIVING_STORM_DURATION = 12;
 const LIVING_STORM_MAX_TARGETS = 5;
 const LIVING_STORM_ECHO_MULTIPLIER = 0.2;
 const LIVING_STORM_ECHO_THROTTLE = 0.25;
 const LIVING_STORM_PULSE_INTERVAL = 3;
 const LIVING_STORM_BOSS_STRIKE_MULTIPLIER = 0.75;
 
-const roundDuration = (value: number) => Math.round(Math.max(0, value) * 1000) / 1000;
+const roundDuration = (value: number) => {
+  // Only snap near-exact milliseconds, never discard the sub-frame remainder.
+  const remaining = remainingCombatTime(value);
+  const ms = Math.round(remaining * 1000) / 1000;
+  return Math.abs(remaining - ms) < COMBAT_TIME_EPSILON ? ms : remaining;
+};
 const roundDamage = (value: number) => Math.max(0, Math.round(value));
 
 const normalizeTargets = (targets: readonly SpecialUltimateTarget[]) => {
@@ -255,7 +261,7 @@ export const tickSpecialUltimateEffects = (
     let timeUntilPulse = livingStorm.timeUntilPulse;
     let pulseWindow = activeDelta;
 
-    while (pulseWindow + 0.0001 >= timeUntilPulse) {
+    while (pulseWindow + COMBAT_TIME_EPSILON >= timeUntilPulse) {
       const normalTargets = livingStorm.linkedTargetIds.filter(
         targetId => livingStorm?.targetClasses[targetId] === 'normal',
       );

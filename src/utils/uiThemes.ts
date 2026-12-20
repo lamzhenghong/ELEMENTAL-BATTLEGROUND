@@ -103,11 +103,11 @@ export const UI_THEMES: UiThemeDefinition[] = [
     accentRgb: '192, 132, 252',
     textClass: 'text-violet-300',
     iconClass: 'text-violet-400',
-    activeNavClass: 'bg-violet-500 text-white shadow-[0_0_15px_rgba(192,132,252,0.35)]',
+    activeNavClass: 'bg-violet-600 text-white shadow-[0_0_15px_rgba(192,132,252,0.35)]',
     headerClass: 'bg-[#090817]/90 border-violet-400/20 shadow-[0_12px_45px_rgba(192,132,252,0.12)]',
     panelClass: 'bg-[#090816]/85 border-violet-400/20 shadow-[0_0_20px_rgba(192,132,252,0.13)]',
     pillClass: 'bg-violet-500/10 border-violet-400/25 text-violet-300',
-    settingsButtonClass: 'bg-violet-500 text-white shadow-md shadow-violet-500/20',
+    settingsButtonClass: 'bg-violet-600 text-white shadow-md shadow-violet-500/20',
     backdropClass: 'from-[#0b0a1a] via-[#070712] to-[#020209]',
     orbOneClass: 'bg-violet-500/12',
     orbTwoClass: 'bg-fuchsia-500/8'

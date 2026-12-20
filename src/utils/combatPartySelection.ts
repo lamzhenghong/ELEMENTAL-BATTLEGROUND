@@ -33,6 +33,29 @@ export interface CombatPartySelectionMember {
   currentHp: number;
 }
 
+interface CombatActionState<T> {
+  combatParty: readonly T[];
+  activePartyIndex: number;
+  battleStarted: boolean;
+  countdownValue: number | null;
+  isPaused: boolean;
+  isGameOver: boolean;
+  isUltCutsceneActive: boolean;
+  storyVictory: boolean;
+  dungeonVictory: boolean;
+  waveClearMessage: string | null;
+}
+
+export const getCombatActionMember = <T extends CombatPartySelectionMember>(
+  state: CombatActionState<T>,
+  index = state.activePartyIndex,
+): T | null => {
+  if (!state.battleStarted || state.countdownValue !== null || state.isPaused || state.isGameOver
+    || state.isUltCutsceneActive || state.storyVictory || state.dungeonVictory || state.waveClearMessage) return null;
+  const member = state.combatParty[index];
+  return member?.currentHp > 0 ? member : null;
+};
+
 export const resolveActivePartyIndex = (
   nextParty: CombatPartySelectionMember[],
   previousActiveCharacterId?: string,

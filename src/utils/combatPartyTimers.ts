@@ -1,4 +1,5 @@
 import type { CombatCharacter } from '../types';
+import { remainingCombatTime } from './combatTiming';
 
 const FRAME_TIMER_FIELDS = [
   'sacrificialCooldown',
@@ -24,19 +25,19 @@ export const tickCombatPartyTimers = (
   let partyChanged = false;
   const nextParty = party.map(character => {
     const next: Partial<CombatCharacter> = {};
-    const skillCooldown = Math.max(0, character.skillCooldownRemaining - elapsedSeconds);
+    const skillCooldown = remainingCombatTime(character.skillCooldownRemaining - elapsedSeconds);
     if (skillCooldown !== character.skillCooldownRemaining) {
       next.skillCooldownRemaining = skillCooldown;
     }
 
     for (const field of FRAME_TIMER_FIELDS) {
       const current = character[field] ?? 0;
-      if (current > 0) next[field] = Math.max(0, current - elapsedFrames);
+      if (current > 0) next[field] = remainingCombatTime(current - elapsedFrames);
     }
 
     const ultimateTimer = character.portraitUltimateTimer ?? 0;
     if (ultimateTimer > 0) {
-      next.portraitUltimateTimer = Math.max(0, ultimateTimer - elapsedSeconds);
+      next.portraitUltimateTimer = remainingCombatTime(ultimateTimer - elapsedSeconds);
     }
 
     if (Object.keys(next).length === 0) return character;

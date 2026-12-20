@@ -70,7 +70,7 @@ export const PLAYABLE_CHARACTERS: PlayableCharacter[] = [
       },
       skill: {
         name: 'Forge Heart Ignition',
-        desc: 'Creates a magma shield that absorbs damage. While active, the shield periodically emits Pyro pulses, damaging nearby enemies.',
+        desc: 'Creates a magma shield worth 10% of Max HP. While intact, it deals 20% ATK as Pyro damage nearby every 2 seconds.',
         cooldown: 15,
         damageMultiplier: 1.2,
         element: 'Pyro'
@@ -234,7 +234,7 @@ export const PLAYABLE_CHARACTERS: PlayableCharacter[] = [
       },
       skill: {
         name: 'Anchor Sprinkler',
-        desc: 'Throws a mechanical sea-anchor device that spins, spraying water in a circle, healing nearby active party members while wetting enemies.',
+        desc: 'Sprays water in a circle, wetting enemies and healing the active hero for 6% of Max HP.',
         cooldown: 16,
         damageMultiplier: 0.9,
         element: 'Hydro'
@@ -603,7 +603,7 @@ export const PLAYABLE_CHARACTERS: PlayableCharacter[] = [
       },
       skill: {
         name: 'Vinelash Snare',
-        desc: 'Summons thorny roots that bind enemies in place for 2 seconds and apply Dendro. Targets bounded take increased reaction damage.',
+        desc: 'Applies Dendro and binds non-boss enemies for 2 seconds. Bound enemies take 10% more reaction damage.',
         cooldown: 11,
         damageMultiplier: 1.5,
         element: 'Dendro'
@@ -644,7 +644,7 @@ export const PLAYABLE_CHARACTERS: PlayableCharacter[] = [
       },
       skill: {
         name: 'Spore Dispersion',
-        desc: 'Throws a glowing bundle of explosive spores. Deals Dendro damage and infuses the player party with continuous healing relative to character HP.',
+        desc: 'Explosive spores deal Dendro damage and heal each living party member for 2% of their Max HP every second for 3 seconds.',
         cooldown: 14,
         damageMultiplier: 1.1,
         element: 'Dendro'
@@ -943,7 +943,7 @@ export const PLAYABLE_CHARACTERS: PlayableCharacter[] = [
     baseStats: { hp: 800, atk: 52, def: 48, critRate: 0.05, critDmg: 0.50 },
     skills: {
       basic: { name: 'Splash Toss', desc: 'Launches small splashes of pure spring water.', cooldown: 0, damageMultiplier: 0.65, element: 'Hydro' },
-      skill: { name: 'Water Barrier', desc: 'Fling water droplets that applies Wet and heals active players.', cooldown: 14, damageMultiplier: 0.8, element: 'Hydro' },
+      skill: { name: 'Water Barrier', desc: 'Flings droplets that apply Wet and heal the active hero for 5% of Max HP.', cooldown: 14, damageMultiplier: 0.8, element: 'Hydro' },
       ultimate: { name: 'Aqua Torrential', desc: 'Erupts a large geyser dealing water splash strikes.', cooldown: 20, damageMultiplier: 2.8, element: 'Hydro' }
     },
     relations: [{ targetName: 'Marina Dewdrop', type: 'Schoolmate', desc: 'Frequently lends water tanks to Marina for sea surveys.' }]
@@ -1003,7 +1003,7 @@ export const PLAYABLE_CHARACTERS: PlayableCharacter[] = [
     baseStats: { hp: 1000, atk: 50, def: 65, critRate: 0.05, critDmg: 0.50 },
     skills: {
       basic: { name: 'Sentry Pole', desc: 'Standard defensive spear thrusts.', cooldown: 0, damageMultiplier: 0.62, element: 'Geo' },
-      skill: { name: 'Heavy Quartz Block', desc: 'Creates solid quartz barriers offering minor geo shield.', cooldown: 15, damageMultiplier: 0.9, element: 'Geo' },
+      skill: { name: 'Heavy Quartz Block', desc: 'Creates a quartz Geo shield worth 6% of Max HP.', cooldown: 15, damageMultiplier: 0.9, element: 'Geo' },
       ultimate: { name: 'Tectonic Strike', desc: 'Shatters his spear dealing physical landslide damage.', cooldown: 21, damageMultiplier: 2.9, element: 'Geo' }
     },
     relations: [{ targetName: 'Goliath Stoneguard', type: 'Inspiration', desc: 'Dreams of standing completely stone-still for days like Goliath.' }]

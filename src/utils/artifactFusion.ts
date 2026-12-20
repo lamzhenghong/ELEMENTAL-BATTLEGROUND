@@ -1,4 +1,19 @@
-import { Artifact } from '../types';
+import type { Artifact, SavedTeamBuild } from '../types';
+
+export function getSavedBuildArtifactIds(builds: readonly SavedTeamBuild[] = []): Set<string> {
+  const ids = new Set<string>();
+  for (const build of builds) {
+    for (const member of build.members) {
+      for (const item of Object.values(member.artifacts)) {
+        if (item) ids.add(item.id);
+      }
+    }
+  }
+  return ids;
+}
+
+export const isAvailableFusionMaterial = (artifact: Artifact, reservedIds?: ReadonlySet<string>) =>
+  !artifact.isLocked && !artifact.equippedTo && !reservedIds?.has(artifact.id);
 
 export type ArtifactFusionInputRarity = 3 | 4;
 
@@ -38,7 +53,8 @@ export const getArtifactFusionRule = (rarity: Artifact['rarity']): ArtifactFusio
 };
 
 export interface ArtifactFusionAvailabilityInput {
-  artifact: Pick<Artifact, 'name' | 'rarity' | 'isLocked' | 'equippedTo'>;
+  artifact: Pick<Artifact, 'id' | 'name' | 'rarity' | 'isLocked' | 'equippedTo'>;
+  reservedIds?: ReadonlySet<string>;
   matchingArtifactCount: number;
   mora: number;
   aetherGems: number;
@@ -52,6 +68,7 @@ export interface ArtifactFusionAvailability {
 
 export interface ArtifactFusionRequestInput {
   artifact: Artifact;
+  reservedIds?: ReadonlySet<string>;
   fusionArtifacts: Artifact[];
   mora: number;
   aetherGems: number;
@@ -68,6 +85,7 @@ export interface ArtifactFusionRequest {
 
 export const getArtifactFusionAvailability = ({
   artifact,
+  reservedIds,
   matchingArtifactCount,
   mora,
   aetherGems,
@@ -76,6 +94,9 @@ export const getArtifactFusionAvailability = ({
   const rule = getArtifactFusionRule(artifact.rarity);
   if (!rule) {
     return { canFuse: false, blockReason: 'Gold artifacts are already at maximum tier.' };
+  }
+  if (reservedIds?.has(artifact.id)) {
+    return { canFuse: false, blockReason: 'Used in a saved team build. Select another copy.' };
   }
   if (artifact.isLocked) {
     return { canFuse: false, blockReason: 'Unlock this artifact before fusion.' };
@@ -108,21 +129,22 @@ export const isSameArtifactPart = (a: Artifact, b: Artifact) => (
   a.rarity === b.rarity
 );
 
-export const getEligibleFusionArtifacts = (artifacts: Artifact[], baseArtifact: Artifact) => {
-  const rule = getArtifactFusionRule(baseArtifact.rarity);
-  if (!rule) return [];
+export const getEligibleFusionArtifacts = (
+  artifacts: Artifact[], baseArtifact: Artifact, reservedIds?: ReadonlySet<string>
+) => {
+  if (!getArtifactFusionRule(baseArtifact.rarity) || !isAvailableFusionMaterial(baseArtifact, reservedIds)) return [];
 
-  return artifacts
-    .filter(art => (
-      isSameArtifactPart(art, baseArtifact) &&
-      !art.isLocked &&
-      !art.equippedTo
-    ))
-    .slice(0, 3);
+  const eligible = artifacts.filter(art =>
+    isSameArtifactPart(art, baseArtifact) && isAvailableFusionMaterial(art, reservedIds));
+  const selected = eligible.find(art => art.id === baseArtifact.id);
+  return selected
+    ? [selected, ...eligible.filter(art => art.id !== selected.id).slice(0, 2)]
+    : eligible.slice(0, 3);
 };
 
 export const createArtifactFusionRequest = ({
   artifact,
+  reservedIds,
   fusionArtifacts,
   mora,
   aetherGems,
@@ -132,13 +154,14 @@ export const createArtifactFusionRequest = ({
   const rule = getArtifactFusionRule(artifact.rarity);
   const availability = getArtifactFusionAvailability({
     artifact,
+    reservedIds,
     matchingArtifactCount: fusionArtifacts.length,
     mora,
     aetherGems,
     hasFuseHandler
   });
 
-  if (!rule || !availability.canFuse) return null;
+  if (!rule || !availability.canFuse || fusionArtifacts.some(art => !isAvailableFusionMaterial(art, reservedIds))) return null;
 
   return {
     consumeArtifactIds: fusionArtifacts.map(artifactToConsume => artifactToConsume.id),

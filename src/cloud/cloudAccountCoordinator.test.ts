@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const source = readFileSync(new URL('./useCloudAccount.ts', import.meta.url), 'utf8');
+const syncSource = readFileSync(new URL('./cloudSyncSession.ts', import.meta.url), 'utf8');
 
 assert.match(source, /onAuthStateChange/);
 assert.match(source, /PASSWORD_RECOVERY/);
@@ -33,9 +34,12 @@ assert.match(source, /addEventListener\(['"]online['"]/);
 assert.match(source, /removeEventListener\(['"]online['"]/);
 assert.match(source, /clearTimeout/);
 assert.match(source, /clearInterval/);
-assert.match(source, /CloudRevisionConflictError/);
-assert.match(source, /decideInitialCloudSync/);
+assert.match(source, /createCloudSyncSession\(/);
+assert.match(source, /getStorage: getProgressStorage/);
+assert.match(source, /localSyncBlocked\?: boolean/);
+assert.doesNotMatch(source + syncSource, /\blocalStorage\b/);
+assert.match(syncSource, /CloudRevisionConflictError/);
+assert.match(syncSource, /decideInitialCloudSync/);
 assert.match(source, /hasLocalProgress/);
-assert.doesNotMatch(source, /hasLocalGameSave\(window\.localStorage\)/);
 
 console.log('cloud account coordinator lifecycle contract ok');

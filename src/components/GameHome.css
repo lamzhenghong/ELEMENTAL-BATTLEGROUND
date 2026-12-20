@@ -1,0 +1,124 @@
+.journey-home {
+  --gutter: clamp(1.25rem, 4%, 3.75rem);
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  min-height: clamp(470px, calc(100svh - 200px), 800px);
+  background: #050918;
+}
+
+.journey-home::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(90deg, rgb(3 8 19 / 95%), rgb(4 8 17 / 55%) 28%, transparent 60%, rgb(3 9 19 / 30%)),
+    linear-gradient(0deg, #050816 1%, rgb(5 8 22 / 70%) 16%, transparent 54%);
+}
+
+.journey-home__lead {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--gutter);
+  gap: 20px;
+}
+.journey-home__chapter { min-width: 0; max-width: min(28rem, 50%); }
+.journey-home__chapter h2 {
+  margin: 12px 0;
+  font-size: 2.75rem;
+  line-height: 1.07;
+  text-shadow: 0 2px 12px #030919;
+}
+.journey-home__chapter p { text-shadow: 0 1px 4px #000; }
+.journey-home__path { margin: 1.5rem 0; }
+.journey-home__path li {
+  display: flex;
+  align-items: center;
+  color: #909cad;
+}
+.journey-home__path li:not(:last-child)::after {
+  content: "";
+  width: 28px;
+  height: 1px;
+  background-color: currentColor;
+  opacity: .7;
+}
+.journey-home__path li::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  transform: rotate(45deg);
+  background: #0b1120;
+  border: 1px solid currentColor;
+}
+.journey-home__path li[data-cleared="true"] { color: #f9d979; }
+.journey-home__path li[data-cleared="true"]::before { background: currentColor; }
+.journey-home__path li[aria-current]::before {
+  color: #85f7ff;
+  border: 2px solid #082030;
+  outline: 1px solid currentColor;
+  background: currentColor;
+  box-shadow: 0 0 12px #52d4ff;
+}
+.journey-home__team {
+  display: grid;
+  gap: 10px;
+  min-width: 200px;
+  padding: 16px;
+  border: 1px solid #aec3db47;
+  border-radius: 6px;
+  background: rgb(4 11 23 / 86%);
+  transition: border-color .2s;
+}
+.journey-home__team:hover { border-color: #8bdce2; }
+.journey-home__sigil { width: 32px; height: 32px; }
+.journey-home__actions {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  border-top: 1px solid #eff6ff36;
+  background: #040b18e6;
+}
+.journey-home__actions button {
+  justify-content: center;
+  min-height: 84px;
+  padding: 10px 14px;
+  gap: 10px;
+  font-size: .8rem;
+  border-right: 1px solid #e2edff24;
+}
+.journey-home__actions button:last-child { border-right: 0; }
+.journey-home__actions button > svg { width: 22px; height: 22px; }
+.journey-home button:focus-visible { outline: 2px solid #ffe090; outline-offset: -3px; }
+@media (max-width: 1119px) {
+  .journey-home__actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .journey-home__actions button { min-height: 60px; justify-content: start; font-size: .75rem; }
+  .journey-home__actions button:nth-child(-n + 3) { border-bottom: 1px solid #e2edff24; }
+  .journey-home__chapter h2 { font-size: 2rem; }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .journey-home { min-height: max(264px, calc(100svh - 132px)); }
+  .journey-home__lead { padding: 10px 16px; gap: 10px; }
+  .journey-home__team { gap: 4px; min-width: 155px; max-width: 36%; padding: 8px 10px; }
+  .journey-home__team > span:first-child { padding-bottom: 4px; }
+  .journey-home__sigil { width: 24px; height: 24px; }
+  .journey-home__sigil svg { width: 16px; }
+  .journey-home__chapter { max-width: 60%; }
+  .journey-home__chapter h2 { font-size: 1.45rem; margin: 4px 0; }
+  .journey-home__chapter button { font-size: .75rem; }
+  .journey-home__path { margin: 8px 0; }
+  .journey-home__actions button { min-height: 46px; font-size: .6875rem; padding: 5px 10px; gap: 7px; }
+  .journey-home__actions button > svg { width: 16px; height: 16px; }
+}
+@media (max-width: 559px) {
+  .journey-home__lead { align-items: start; flex-direction: column; padding: 18px; }
+  .journey-home__chapter { max-width: none; }
+  .journey-home__team { width: 100%; max-width: none; }
+  .journey-home__actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .journey-home__actions button { padding: 9px; font-size: .6875rem; }
+  .journey-home__actions button:nth-child(4) { border-bottom: 1px solid #e2edff24; }
+  .journey-home__actions button > svg { width: 16px; }
+  .journey-home__path li:not(:last-child)::after { width: 20px; }
+}

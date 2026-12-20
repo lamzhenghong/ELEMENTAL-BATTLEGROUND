@@ -1,6 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import { readFileSync } from 'node:fs';
 import {defineConfig} from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -9,9 +10,27 @@ export default defineConfig(() => {
     plugins: [
       react(), 
       tailwindcss(),
+      {
+        name: 'game-font-licenses',
+        generateBundle() {
+          for (const font of ['inter', 'space-grotesk', 'jetbrains-mono']) {
+            this.emitFile({
+              type: 'asset',
+              fileName: 'licenses/' + font + '.txt',
+              source: readFileSync(path.resolve('node_modules/@fontsource-variable', font, 'LICENSE'), 'utf8'),
+            });
+          }
+        },
+      },
       VitePWA({
-        registerType: 'autoUpdate',
-        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'masked-icon.svg'],
+        // Keep the running tab and its lazy chunks on the same version.
+        // The waiting worker takes over after the last game tab closes.
+        registerType: 'prompt',
+        workbox: {
+          skipWaiting: false,
+          clientsClaim: true,
+          globPatterns: ['**/*.{js,css,html,png,jpg,webp,svg,mp4,woff2}', 'licenses/*.txt'],
+        },
         manifest: {
           name: 'ELEMENTAL BATTLEGROUND',
           short_name: 'Elemental RPG',
@@ -36,12 +55,6 @@ export default defineConfig(() => {
               src: 'icon-512.png',
               sizes: '512x512',
               type: 'image/png',
-              purpose: 'any'
-            },
-            {
-              src: 'icon-512.png',
-              sizes: '512x512',
-              type: 'image/png',
               purpose: 'maskable'
             }
           ]
@@ -58,6 +71,8 @@ export default defineConfig(() => {
       rollupOptions: {
         output: {
           manualChunks(id) {
+            if (id.includes('/src/data/story/campaign/') || id.includes('/src/data/story/characters/')) return 'story-scripts';
+            if (/\/src\/data\/(characters|weapons|quests)\.ts$/.test(id)) return 'game-catalog';
             if (!id.includes('node_modules')) return undefined;
             if (id.includes('lucide-react')) return 'icons-vendor';
             if (id.includes('motion')) return 'motion-vendor';

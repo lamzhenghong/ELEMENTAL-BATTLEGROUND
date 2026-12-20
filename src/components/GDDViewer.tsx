@@ -24,42 +24,13 @@ import SlidingTabMarker from './ui/SlidingTabMarker';
 import PortraitEffectFrame from './PortraitEffectFrame';
 import ElementSigil from './ElementSigil';
 
-import aureliaBanner from '../../assets/aurelia_banner.jpg';
-import kaelenBanner from '../../assets/kaelen_banner.jpg';
-import maelisBanner from '../../assets/maelis_banner.jpg';
-import veyraBanner from '../../assets/veyra_banner.jpg';
+import { getCharacterBg } from '../data/heroArtwork';
 import weaponBanner from '../../assets/weapon_banner.jpg';
-
-import pyroBg from '../../assets/pyro_bg.jpg';
-import hydroBg from '../../assets/hydro_bg.jpg';
-import cryoBg from '../../assets/cryo_bg.jpg';
-import electroBg from '../../assets/electro_bg.jpg';
-import anemoBg from '../../assets/anemo_bg.jpg';
-import geoBg from '../../assets/geo_bg.jpg';
-import dendroBg from '../../assets/dendro_bg.jpg';
-
 import swordBg from '../../assets/sword_bg.jpg';
 import claymoreBg from '../../assets/claymore_bg.jpg';
 import bowBg from '../../assets/bow_bg.jpg';
 import catalystBg from '../../assets/catalyst_bg.jpg';
 import polearmBg from '../../assets/polearm_bg.jpg';
-
-const getCharacterBg = (charId: string, element: ElementType) => {
-  if (charId === 'aurelia') return aureliaBanner;
-  if (charId === 'kaelen') return kaelenBanner;
-  if (charId === 'maelis') return maelisBanner;
-  if (charId === 'veyra') return veyraBanner;
-  switch (element) {
-    case 'Pyro': return pyroBg;
-    case 'Hydro': return hydroBg;
-    case 'Cryo': return cryoBg;
-    case 'Electro': return electroBg;
-    case 'Anemo': return anemoBg;
-    case 'Geo': return geoBg;
-    case 'Dendro': return dendroBg;
-    default: return pyroBg;
-  }
-};
 
 const getWeaponBg = (weaponName: string, type: WeaponType) => {
   if (weaponName === 'Solar Searing Blade' || weaponName === 'Primordial Jade Winged-Spear' || weaponName === 'Solar Wind Bow' || weaponName === 'Abyssal Ocean Scepter' || weaponName === 'Calamity Blaze') {
@@ -181,28 +152,25 @@ export default function GDDViewer({
   return (
     <div className="bg-[#0b0f19]/85 backdrop-blur-md border border-white/10 rounded-xl overflow-hidden shadow-[0_10px_40px_rgba(0,0,0,0.6)] flex flex-col h-full min-h-[600px]" id="gdd_main_viewer">
       {/* Header bar */}
-      <div className="bg-black/40 px-6 py-4 border-b border-white/10 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
+      <div className="bg-black/40 px-3 py-2 lg:px-5 lg:py-4 border-b border-white/10 flex flex-col xl:flex-row justify-between xl:items-center gap-2 lg:gap-4">
         <div>
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded bg-amber-400 animate-pulse"></span>
             <h2 className="text-sm font-black tracking-widest text-slate-100 uppercase font-display">
-              Game Design Document (GDD)
+              God Lore Wiki
             </h2>
           </div>
-          <p className="text-[10px] text-slate-400 mt-1 uppercase font-mono">
-            Unravel dynamic narrative systems, biome coordinates, and core combat elements for <span className="font-extrabold text-[#f1f5f9]">PROJECT AETHERIA</span>
-          </p>
         </div>
 
         {/* Tabs switcher */}
-        <div className="menu-tab-rail flex overflow-x-auto whitespace-nowrap scrollbar-none gap-1 bg-black/45 p-1 rounded-lg border border-white/10 w-full">
+        <div className="menu-tab-rail flex min-w-0 overflow-x-auto whitespace-nowrap scrollbar-custom-tabs gap-1 bg-black/45 p-1 rounded-lg border border-white/10 w-full xl:w-auto">
           <SlidingTabMarker selection={activeTab} />
           {(['lore', 'nations', 'characters', 'weapons', 'artifacts', 'enemies', 'systems', 'tutorial'] as const).map((tab) => (
             <button
               key={tab}
               aria-pressed={activeTab === tab}
               onClick={() => setActiveTab(tab)}
-              className={`px-3 py-1.5 text-[9px] font-black uppercase tracking-wider rounded-md transition-all cursor-pointer shrink-0 ${
+              className={`px-3 min-h-11 text-[11px] font-black uppercase tracking-wider rounded-md transition-all cursor-pointer shrink-0 ${
                 activeTab === tab
                   ? 'bg-amber-400 text-[#0f172a] shadow-[0_0_10px_rgba(251,191,36,0.30)]'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
@@ -221,7 +189,7 @@ export default function GDDViewer({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="flex-1 overflow-y-auto p-3 lg:p-6">
         <AnimatePresence mode="wait">
           {activeTab === 'lore' && (
             <motion.div
@@ -287,7 +255,7 @@ export default function GDDViewer({
                       </h4>
                       <div className="grid grid-cols-1 gap-3">
                         {unlockedCampaignMemories.map((memory) => (
-                          <div key={memory.id} className="p-3.5 bg-slate-900/60 border border-slate-850 rounded-lg">
+                          <div key={memory.id} className="p-3.5 bg-slate-900/60 border border-slate-800 rounded-lg">
                             <span className="font-extrabold text-amber-400 text-xs uppercase tracking-wider block">
                               {memory.title}
                             </span>
@@ -867,7 +835,7 @@ export default function GDDViewer({
                                 {isUnlocked ? 'ACTIVE' : 'LOCKED'}
                               </span>
                             </div>
-                            <h5 className={`text-xs font-black uppercase tracking-wide mt-1 ${isUnlocked ? 'text-slate-200' : 'text-slate-350'}`}>
+                            <h5 className={`text-xs font-black uppercase tracking-wide mt-1 ${isUnlocked ? 'text-slate-200' : 'text-slate-300'}`}>
                               {port.name}
                             </h5>
                             <p className={`text-[10px] leading-relaxed ${isUnlocked ? 'text-slate-300' : 'text-slate-400'}`}>
@@ -1032,7 +1000,7 @@ export default function GDDViewer({
                         <div className="flex items-center gap-2">
                           {/* Rarity-colored badge indicator */}
                           <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-black text-xs text-slate-950 ${
-                            weap.rarity === 5 ? 'bg-gradient-to-tr from-amber-600 to-amber-350' :
+                            weap.rarity === 5 ? 'bg-gradient-to-tr from-amber-600 to-amber-300' :
                             weap.rarity === 4 ? 'bg-gradient-to-tr from-purple-600 to-purple-400 text-white' :
                             'bg-gradient-to-tr from-blue-600 to-blue-400 text-white'
                           }`}>
@@ -1088,9 +1056,9 @@ export default function GDDViewer({
                           <div>
                             <div className="flex items-center gap-2">
                               <span className={`text-[8.5px] uppercase font-mono border px-2 py-0.5 rounded font-black tracking-widest ${
-                                weap.rarity === 5 ? 'border-amber-500/30 text-amber-450 bg-amber-500/10' :
+                                weap.rarity === 5 ? 'border-amber-500/30 text-amber-400 bg-amber-500/10' :
                                 weap.rarity === 4 ? 'border-purple-500/30 text-purple-400 bg-purple-500/10' :
-                                'border-blue-500/30 text-blue-455 bg-sky-500/10'
+                                'border-blue-500/30 text-blue-400 bg-sky-500/10'
                               }`}>
                                 {weap.rarity} Star Armament
                               </span>
@@ -1113,7 +1081,7 @@ export default function GDDViewer({
                         <div className="p-4 bg-slate-900/60 border border-slate-800 rounded-xl flex items-center justify-between">
                           <div>
                             <span className="text-[9px] text-slate-400 uppercase font-mono">Base Attack Power</span>
-                            <div className="text-xl font-black text-slate-100 mt-0.5">{weap.baseAtk} <span className="text-xs text-rose-455 text-rose-400 font-medium">ATK</span></div>
+                            <div className="text-xl font-black text-slate-100 mt-0.5">{weap.baseAtk} <span className="text-xs text-rose-400 font-medium">ATK</span></div>
                           </div>
                           <Sword className="w-8 h-8 text-rose-400/30" />
                         </div>
@@ -1254,7 +1222,7 @@ export default function GDDViewer({
                           <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
                             <div className="bg-amber-400/5 border border-amber-400/10 p-3 rounded-xl">
                               <span className="text-[9px] font-bold text-amber-400 uppercase tracking-wider block font-mono">2-Piece Set Effect</span>
-                              <p className="text-xs text-slate-350 mt-1 font-bold">{setInfo.desc2pc}</p>
+                              <p className="text-xs text-slate-300 mt-1 font-bold">{setInfo.desc2pc}</p>
                             </div>
                             <div className="bg-amber-400/10 border border-amber-400/20 p-3 rounded-xl shadow-[0_0_15px_rgba(251,191,36,0.05)]">
                               <span className="text-[9px] font-bold text-amber-300 uppercase tracking-wider block font-mono">4-Piece Set Effect</span>
@@ -1376,7 +1344,7 @@ export default function GDDViewer({
                       {expandedSystemId === sys.id && (
                         <ul className="space-y-1.5 pt-2 border-t border-white/5 mt-2 animate-fade-in font-mono text-[10px]">
                           {sys.details.map((det, i) => (
-                            <li key={i} className="text-[10px] text-slate-350 flex items-start gap-1.5 leading-relaxed select-text">
+                            <li key={i} className="text-[10px] text-slate-300 flex items-start gap-1.5 leading-relaxed select-text">
                               <span className="text-amber-500 font-bold">•</span>
                               <span>{det}</span>
                             </li>
@@ -1416,7 +1384,7 @@ export default function GDDViewer({
                       {expandedSystemId === sys.id && (
                         <ul className="space-y-1.5 pt-2 border-t border-white/5 mt-2 animate-fade-in font-mono text-[10px]">
                           {sys.details.map((det, i) => (
-                            <li key={i} className="text-[10px] text-slate-350 flex items-start gap-1.5 leading-relaxed select-text">
+                            <li key={i} className="text-[10px] text-slate-300 flex items-start gap-1.5 leading-relaxed select-text">
                               <span className="text-amber-500 font-bold">•</span>
                               <span>{det}</span>
                             </li>
@@ -1456,7 +1424,7 @@ export default function GDDViewer({
                       {expandedSystemId === sys.id && (
                         <ul className="space-y-1.5 pt-2 border-t border-white/5 mt-2 animate-fade-in font-mono text-[10px]">
                           {sys.details.map((det, i) => (
-                            <li key={i} className="text-[10px] text-slate-350 flex items-start gap-1.5 leading-relaxed select-text">
+                            <li key={i} className="text-[10px] text-slate-300 flex items-start gap-1.5 leading-relaxed select-text">
                               <span className="text-amber-500 font-bold">•</span>
                               <span>{det}</span>
                             </li>
@@ -1485,7 +1453,7 @@ export default function GDDViewer({
                   <BookOpen className="w-5 h-5 text-amber-400" />
                   COSMIC EXPEDITION CORE MANUAL
                 </h4>
-                <p className="text-slate-350 select-text leading-relaxed text-xs">
+                <p className="text-slate-300 select-text leading-relaxed text-xs">
                   Welcome to <b>Project Aetheria</b>, an elite full-scale action gacha simulator where elemental reaction combinations meet high-stakes real-time arena survival. Gather ancient heroes, customize master armaments, and cleanse the endless solar rift.
                 </p>
               </div>
@@ -1592,19 +1560,19 @@ export default function GDDViewer({
                 </h4>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                   <div className="space-y-1 bg-black/40 p-3.5 rounded border border-white/5">
-                    <span className="font-extrabold text-slate-250 block uppercase tracking-wide mb-1 font-mono text-[10.5px]">EPIC RARITY ADVANTAGE</span>
+                    <span className="font-extrabold text-slate-200 block uppercase tracking-wide mb-1 font-mono text-[10.5px]">EPIC RARITY ADVANTAGE</span>
                     <p className="text-slate-400 leading-relaxed text-[11px] font-mono lowercase">
                       Higher rarity brings monumental benefits! 4-star weapons and heroes scale 1.5x stronger than 3-star variants. 5-star divine items and gods scale 2x stronger than 4-star variants, resulting in a staggering 3x strength advantage over standard 3-star baselines!
                     </p>
                   </div>
                   <div className="space-y-1 bg-black/40 p-3.5 rounded border border-white/5">
-                    <span className="font-extrabold text-slate-250 block uppercase tracking-wide mb-1 font-mono text-[10.5px]">THE FORGE & ARMAMENTS</span>
+                    <span className="font-extrabold text-slate-200 block uppercase tracking-wide mb-1 font-mono text-[10.5px]">THE FORGE & ARMAMENTS</span>
                     <p className="text-slate-400 leading-relaxed text-[11px] font-mono lowercase">
                       Equip unlocked weapons on matching character classes. Accumulate Mora gold and upgrade weapons directly in your Inventory slots to unlock bonus properties such as high Critical Rates, Attack Forces, or ultimate cooldown reduction triggers.
                     </p>
                   </div>
                   <div className="space-y-1 bg-black/40 p-3.5 rounded border border-white/5">
-                    <span className="font-extrabold text-slate-250 block uppercase tracking-wide mb-1 font-mono text-[10.5px]">DURABLE ENDLESS ARENA</span>
+                    <span className="font-extrabold text-slate-200 block uppercase tracking-wide mb-1 font-mono text-[10.5px]">DURABLE ENDLESS ARENA</span>
                     <p className="text-slate-400 leading-relaxed text-[11px] font-mono lowercase">
                       Test your setups in the endless Arena. Every wave cleared rewards you with direct resources, topup materials, and Aether Wishes Gems. High scores persist in your localized terminal registry!
                     </p>

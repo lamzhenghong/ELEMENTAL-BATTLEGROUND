@@ -5,6 +5,8 @@ import {
   NORMAL_WEATHER_ROTATION,
   RARE_WEATHER_DEFINITIONS,
   getBossPhaseEvents,
+  getBossPhase,
+  getBossMilestone,
   getComboMilestone,
   getWeatherDamageMultiplier,
   getWeatherEnergyMultiplier,
@@ -29,6 +31,13 @@ assert.equal(getBossPhaseEvents(0.49, seenBossKeys)[0].label, 'BOSS PHASE II');
 assert.equal(getBossPhaseEvents(0.24, seenBossKeys)[0].label, 'FINAL PHASE');
 assert.equal(getBossPhaseEvents(0.09, seenBossKeys)[0].label, 'FINAL STAND');
 assert.equal(BOSS_PHASE_THRESHOLDS.length, 4);
+
+assert.deepEqual([1, 0.501, 0.5, 0.251, 0.25, 0.01].map(getBossPhase), [1, 1, 2, 2, 3, 3]);
+const crossed = new Set<string>();
+assert.equal(getBossMilestone(0.23, crossed)?.label, 'FINAL PHASE');
+assert.equal(getBossMilestone(0.23, crossed), null);
+assert.equal(getBossMilestone(0, crossed), null, 'No phase change announcement on a killing blow');
+assert.equal(getBossMilestone(0.76, new Set()), null);
 
 assert.deepEqual(NORMAL_WEATHER_ROTATION, ['Sunny', 'Rain', 'Thunderstorm', 'Snow']);
 assert.equal(RARE_WEATHER_DEFINITIONS.length, 5);

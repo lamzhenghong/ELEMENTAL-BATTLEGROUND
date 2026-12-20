@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useRef } from 'react';
+import type { ElementType } from '../types';
+import { ELEMENT_VISUALS } from '../utils/elementVisualLanguage';
 import { Sword, Zap, Sparkles, RefreshCw, ShieldAlert } from 'lucide-react';
 import type { MobileControlId } from '../utils/mobileControlLayout';
 
@@ -8,13 +10,14 @@ interface MobileControlsProps {
   onUltimate: () => void;
   onDodge: () => void;
   onParry: () => void;
-  onParryEnd?: () => void;
+  onParryEnd?: (cancelled: boolean) => void;
+  isParrying: boolean;
   skillCooldown: number;
   dodgeCooldown: number;
   parryCooldown: number;
   ultimateEnergy: number;
   ultimateMaxEnergy: number;
-  activeElement: string;
+  activeElement: ElementType;
   layoutStyles: Record<MobileControlId, React.CSSProperties>;
 }
 
@@ -25,6 +28,7 @@ export default function MobileControls({
   onDodge,
   onParry,
   onParryEnd,
+  isParrying,
   skillCooldown,
   dodgeCooldown,
   parryCooldown,
@@ -34,23 +38,16 @@ export default function MobileControls({
   layoutStyles,
 }: MobileControlsProps) {
   
-  // Element colors helper
-  const getElementColorHex = (elem: string) => {
-    switch (elem) {
-      case 'Pyro': return '#ef4444'; // red-500
-      case 'Hydro': return '#06b6d4'; // cyan-500
-      case 'Cryo': return '#38bdf8'; // sky-400
-      case 'Electro': return '#a855f7'; // purple-500
-      case 'Anemo': return '#2dd4bf'; // teal-400
-      case 'Geo': return '#f59e0b'; // amber-500
-      case 'Dendro': return '#10b981'; // emerald-500
-      default: return '#6366f1'; // indigo-500
-    }
-  };
-
-  const elemColor = getElementColorHex(activeElement);
+  const parryPointer = useRef<number | null>(null);
+  const elemColor = ELEMENT_VISUALS[activeElement].color;
   const ultReady = ultimateEnergy >= ultimateMaxEnergy;
-  const ultPercent = Math.min(100, Math.round((ultimateEnergy / ultimateMaxEnergy) * 100));
+  const ultPercent = ultReady ? 100 : Math.min(99, Math.floor(100 * ultimateEnergy / ultimateMaxEnergy));
+
+  const release = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (event.pointerId !== parryPointer.current) return;
+    parryPointer.current = null;
+    onParryEnd?.(event.type !== 'pointerup');
+  };
 
   // Helper to trigger actions immediately on pointer down for fast responsive gaming
   const handleAction = (e: React.PointerEvent<HTMLButtonElement>, callback: () => void) => {
@@ -66,6 +63,8 @@ export default function MobileControls({
     >
       {/* 1. Attack Button (Center, largest) */}
       <button
+        type="button" aria-label="Strike"
+        onClick={e => { if (!e.detail) onAttack(); }}
         onPointerDown={(e) => handleAction(e, onAttack)}
         className="pointer-events-auto fixed bg-[#0d131f]/80 border border-white/20 active:bg-white/10 text-white rounded-full flex items-center justify-center active:scale-95 transition-all cursor-pointer overflow-hidden z-20"
         style={{
@@ -88,8 +87,10 @@ export default function MobileControls({
             e.stopPropagation();
           }
         }}
+        type="button" aria-label="Skill"
+        onClick={e => { if (!e.detail) onSkill(); }}
         disabled={skillCooldown > 0}
-        className="pointer-events-auto fixed rounded-full flex flex-col items-center justify-center active:scale-95 transition-all cursor-pointer border overflow-hidden bg-[#0d131f]/80 disabled:opacity-50 z-20"
+        className="pointer-events-auto fixed rounded-full flex flex-col items-center justify-center active:scale-95 transition-colors cursor-pointer border overflow-hidden bg-[#0d131f]/80 disabled:border-white/15 z-20"
         style={{
           width: '44px',
           height: '44px',
@@ -101,7 +102,7 @@ export default function MobileControls({
         }}
       >
         <Zap className="w-4 h-4" />
-        <span className="text-[7px] font-bold mt-0.5 tracking-wider">SKILL</span>
+        <span className="text-[9px] font-bold mt-0.5 leading-none">SKILL</span>
         {skillCooldown > 0 && (
           <div className="absolute inset-0 bg-[#0d131f]/90 flex items-center justify-center text-xs font-mono font-black text-red-400">
             {Math.ceil(skillCooldown)}s
@@ -111,25 +112,24 @@ export default function MobileControls({
 
       {/* 3. Parry/Block Button (Left) */}
       <button
-        onPointerDown={(e) => {
-          if (parryCooldown <= 0) {
-            handleAction(e, onParry);
-          } else {
-            e.stopPropagation();
+        type="button" aria-label="Parry" aria-pressed={isParrying}
+        onPointerDown={e => {
+          if (parryCooldown > 0 || parryPointer.current !== null || e.button !== 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          parryPointer.current = e.pointerId;
+          handleAction(e, onParry);
+        }}
+        onClick={e => {
+          if (!e.detail && parryCooldown <= 0) {
+            onParry();
+            onParryEnd?.(false);
           }
         }}
-        onPointerUp={(e) => {
-          e.stopPropagation();
-          e.preventDefault();
-          onParryEnd?.();
-        }}
-        onPointerCancel={(e) => {
-          e.stopPropagation();
-          e.preventDefault();
-          onParryEnd?.();
-        }}
-        disabled={parryCooldown > 0}
-        className="pointer-events-auto fixed rounded-full flex flex-col items-center justify-center active:scale-95 transition-all cursor-pointer border overflow-hidden bg-[#0d131f]/80 disabled:opacity-50 z-20"
+        onPointerUp={release}
+        onPointerCancel={release}
+        onLostPointerCapture={release}
+        aria-disabled={parryCooldown > 0}
+        className="pointer-events-auto fixed rounded-full flex flex-col items-center justify-center active:scale-95 transition-colors cursor-pointer border overflow-hidden bg-[#0d131f]/80 disabled:border-white/15 z-20"
         style={{
           width: '44px',
           height: '44px',
@@ -141,8 +141,8 @@ export default function MobileControls({
         }}
       >
         <ShieldAlert className="w-4 h-4" />
-        <span className="text-[7px] font-bold mt-0.5 tracking-wider">PARRY</span>
-        {parryCooldown > 0 && (
+        <span className="text-[9px] font-bold mt-0.5 leading-none">{isParrying ? 'Guard' : 'Parry'}</span>
+        {parryCooldown > 0 && !isParrying && (
           <div className="absolute inset-0 bg-[#0d131f]/90 flex items-center justify-center text-xs font-mono font-black text-red-400">
             {Math.ceil(parryCooldown)}s
           </div>
@@ -158,8 +158,10 @@ export default function MobileControls({
             e.stopPropagation();
           }
         }}
+        type="button" aria-label="Dash"
+        onClick={e => { if (!e.detail) onDodge(); }}
         disabled={dodgeCooldown > 0}
-        className="pointer-events-auto fixed rounded-full flex flex-col items-center justify-center active:scale-95 transition-all cursor-pointer border overflow-hidden bg-[#0d131f]/80 disabled:opacity-50 z-20"
+        className="pointer-events-auto fixed rounded-full flex flex-col items-center justify-center active:scale-95 transition-colors cursor-pointer border overflow-hidden bg-[#0d131f]/80 disabled:border-white/15 z-20"
         style={{
           width: '44px',
           height: '44px',
@@ -171,7 +173,7 @@ export default function MobileControls({
         }}
       >
         <RefreshCw className="w-4 h-4" />
-        <span className="text-[7px] font-bold mt-0.5 tracking-wider">DASH</span>
+        <span className="text-[9px] font-bold mt-0.5 leading-none">DASH</span>
         {dodgeCooldown > 0 && (
           <div className="absolute inset-0 bg-[#0d131f]/90 flex items-center justify-center text-xs font-mono font-black text-red-400">
             {Math.ceil(dodgeCooldown)}s
@@ -181,8 +183,10 @@ export default function MobileControls({
 
       {/* 5. Ultimate Burst Button (Right) */}
       <button
+        type="button" aria-label={`Burst ${ultPercent}%`}
+        onClick={e => { if (!e.detail) onUltimate(); }}
         onPointerDown={(e) => handleAction(e, onUltimate)}
-        className="pointer-events-auto fixed rounded-full flex flex-col items-center justify-center active:scale-95 transition-all cursor-pointer border overflow-hidden bg-[#0d131f]/80 z-20"
+        className="pointer-events-auto fixed rounded-full flex flex-col items-center justify-center active:scale-95 transition-colors cursor-pointer border overflow-hidden bg-[#0d131f]/80 z-20"
         style={{
           width: '44px',
           height: '44px',
@@ -196,7 +200,7 @@ export default function MobileControls({
         }}
       >
         <Sparkles className="w-4 h-4" />
-        <span className="text-[7px] font-bold mt-0.5 tracking-wider">{ultPercent}%</span>
+        <span className="text-[9px] font-bold mt-0.5 leading-none">{ultPercent}%</span>
       </button>
     </div>
   );

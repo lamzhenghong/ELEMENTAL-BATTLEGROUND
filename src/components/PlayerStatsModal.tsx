@@ -54,7 +54,7 @@ export default function PlayerStatsModal({
               </button>
             </div>
 
-            <div className="overflow-y-auto flex-1 px-6 py-5 space-y-4 font-mono text-xs text-slate-350">
+            <div className="overflow-y-auto flex-1 px-6 py-5 space-y-4 font-mono text-xs text-slate-300">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {stats.map((stat) => (
                   <div

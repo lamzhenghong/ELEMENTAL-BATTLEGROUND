@@ -83,3 +83,18 @@ export const getReactionDamageOutcome = (
 
   return null;
 };
+
+// Only direct, element-applying hits reach this step. An incompatible aura
+// must yield to the incoming element so it cannot block all future reactions.
+export const resolveElementalHit = (
+  activeElements: ElementType[],
+  incoming: ElementType,
+  damage: number,
+  mastery = 0,
+) => {
+  if (activeElements.includes(incoming)) return { outcome: null, nextElements: activeElements };
+  const outcome = activeElements.length
+    ? getReactionDamageOutcome(activeElements, incoming, damage, mastery)
+    : null;
+  return { outcome, nextElements: outcome?.consumesElements ? [] : [incoming] };
+};

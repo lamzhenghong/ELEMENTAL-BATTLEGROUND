@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
@@ -100,3 +101,39 @@ player.stop();
 assert.equal(fakeAudio.paused, true);
 
 console.log('file-backed BGM routing and single-player rules ok');
+
+test('offline launch waits for connectivity and only restarts the requested track', () => {
+  const audio = new FakeAudio();
+  const music = new BgmPlayer({ audioFactory: () => audio, fadeInMs: 0, fadeOutMs: 0 });
+  music.setOnline(false);
+  music.setBaseTrack('main-menu');
+  music.start();
+  music.setBaseTrack('home-hub');
+  assert.equal(audio.src, '');
+  music.setOnline(true);
+  assert.equal(audio.src, BGM_TRACK_URLS['home-hub']);
+  assert.equal(audio.playCalls, 1);
+  music.setOnline(false);
+  assert.equal(audio.paused, true);
+  music.stop();
+  music.setOnline(true);
+  assert.equal(audio.playCalls, 1, 'reconnection respects music off');
+});
+
+test('volume and ducking cannot interrupt a pending scene change', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'] });
+  const audio = new FakeAudio();
+  const music = new BgmPlayer({ audioFactory: () => audio, fadeInMs: 0, fadeOutMs: 90 });
+  music.setBaseTrack('story-map');
+  music.start();
+  music.setBaseTrack('story-battle');
+  music.setVolume(0.5);
+  music.duck(0.5);
+  t.mock.timers.tick(120);
+  assert.equal(music.getCurrentTrack(), 'story-battle');
+  assert.equal(audio.volume, 0.38 * 0.5 * 0.5);
+  music.setBaseTrack(null);
+  music.duck(1, 0);
+  t.mock.timers.tick(120);
+  assert.equal(audio.paused, true);
+});

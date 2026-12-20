@@ -19,8 +19,8 @@ assert.doesNotMatch(
 );
 assert.match(
   inventorySource,
-  /className="[^"]*\bw-full grid grid-cols-2 gap-1\b[^"]*"/,
-  'Forge tabs should use a stable two-column grid so every tab remains visible',
+  /menu-tab-rail [^"]*grid-cols-2 min-\[500px\]:grid-cols-4 lg:grid-cols-2/,
+  'Forge tabs use two columns in narrow panels and a single row on landscape phones',
 );
 assert.doesNotMatch(inventorySource, /tabContainerRef|addEventListener\('wheel'/);
 

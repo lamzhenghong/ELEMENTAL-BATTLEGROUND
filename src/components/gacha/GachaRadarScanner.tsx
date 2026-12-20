@@ -99,8 +99,11 @@ export default function GachaRadarScanner({ pullResults, isScanning, onScanCompl
     initIdleTargets();
 
     let frameId: number;
+    let onscreen = true;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     const loop = () => {
+      if (!onscreen && !isScanningRef.current) return;
       ctx.clearRect(0, 0, width, height);
 
       stars.forEach(star => {
@@ -251,7 +254,7 @@ export default function GachaRadarScanner({ pullResults, isScanning, onScanCompl
       }
 
       if (state === 'flash') {
-        ctx.fillStyle = `rgba(255, 255, 255, ${flashOpacity})`;
+        ctx.fillStyle = `rgba(140, 224, 255, ${flashOpacity * 0.25})`;
         ctx.fillRect(0, 0, width, height);
         flashOpacity -= 0.025;
         if (flashOpacity <= 0) {
@@ -262,15 +265,27 @@ export default function GachaRadarScanner({ pullResults, isScanning, onScanCompl
         }
       }
 
+      if (!motion.matches || currentIsScanning) frameId = requestAnimationFrame(loop);
+    };
+
+    const restart = () => {
+      cancelAnimationFrame(frameId);
       frameId = requestAnimationFrame(loop);
     };
-
-    frameId = requestAnimationFrame(loop);
+    const observer = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(([entry]) => {
+      onscreen = entry.isIntersecting;
+      if (onscreen) restart();
+    }) : null;
+    observer?.observe(canvas);
+    motion.addEventListener?.('change', restart);
+    restart();
 
     return () => {
+      observer?.disconnect();
+      motion.removeEventListener?.('change', restart);
       cancelAnimationFrame(frameId);
     };
-  }, []);
+  }, [isScanning]);
 
   return <canvas ref={canvasRef} className="w-full h-full bg-transparent" />;
 }

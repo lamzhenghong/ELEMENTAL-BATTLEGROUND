@@ -39,7 +39,9 @@ export class CloudRevisionConflictError extends Error {
   }
 }
 
-const mapGameSaveRow = <TSave>(row: GameSaveRow): CloudSaveRecord<TSave> => {
+const mapGameSaveRow = <TSave>(row: GameSaveRow, userId: string, revision?: number): CloudSaveRecord<TSave> => {
+  if (row.user_id !== userId) throw new Error('Cloud save belongs to a different account.');
+  if (row.save_version !== CLOUD_SAVE_VERSION) throw new Error('Unsupported cloud save version.');
   const bundle = {
     saveState: row.save_data,
     pullHistory: row.pull_history
@@ -47,7 +49,7 @@ const mapGameSaveRow = <TSave>(row: GameSaveRow): CloudSaveRecord<TSave> => {
   if (!isCloudSaveBundle(bundle)) {
     throw new Error('Invalid cloud save payload returned by the database.');
   }
-  if (!Number.isInteger(row.revision) || row.revision < 1) {
+  if (!Number.isSafeInteger(row.revision) || row.revision < 1 || (revision !== undefined && row.revision !== revision)) {
     throw new Error('Invalid cloud save revision returned by the database.');
   }
   return {
@@ -63,7 +65,7 @@ const mapGameSaveRow = <TSave>(row: GameSaveRow): CloudSaveRecord<TSave> => {
 export const createCloudSaveRepository = <TSave>(dataSource: CloudSaveDataSource) => ({
   async fetch(userId: string): Promise<CloudSaveRecord<TSave> | null> {
     const row = await dataSource.selectByUserId(userId);
-    return row ? mapGameSaveRow<TSave>(row) : null;
+    return row ? mapGameSaveRow<TSave>(row, userId) : null;
   },
 
   async create(
@@ -79,7 +81,7 @@ export const createCloudSaveRepository = <TSave>(dataSource: CloudSaveDataSource
       revision: 1,
       last_device_id: deviceId
     });
-    return mapGameSaveRow<TSave>(row);
+    return mapGameSaveRow<TSave>(row, userId, 1);
   },
 
   async update(
@@ -96,7 +98,7 @@ export const createCloudSaveRepository = <TSave>(dataSource: CloudSaveDataSource
       last_device_id: deviceId
     });
     if (!row) throw new CloudRevisionConflictError();
-    return mapGameSaveRow<TSave>(row);
+    return mapGameSaveRow<TSave>(row, userId, expectedRevision + 1);
   },
 
   async remove(userId: string) {

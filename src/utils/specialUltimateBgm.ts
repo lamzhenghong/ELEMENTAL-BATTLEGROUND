@@ -47,6 +47,7 @@ export class SpecialUltimateBgmPlayer {
   private volumeScale = 1;
   private muted = false;
   private playing = false;
+  private suspended = false;
   private fadeTimer: ReturnType<typeof setInterval> | null = null;
   private transitionToken = 0;
 
@@ -106,11 +107,31 @@ export class SpecialUltimateBgmPlayer {
   }
 
   public play() {
+    this.suspended = false;
+    this.startPlayback(true);
+  }
+
+  public pause() {
+    if (!this.playing || !this.audio) return;
+    this.transitionToken++;
+    this.clearFade();
+    this.playing = false;
+    this.suspended = true;
+    this.audio.pause();
+  }
+
+  public resume() {
+    if (!this.suspended) return;
+    this.suspended = false;
+    this.startPlayback(false);
+  }
+
+  private startPlayback(restart: boolean) {
     const audio = this.ensureAudio();
     const token = ++this.transitionToken;
     this.clearFade();
     this.playing = true;
-    audio.currentTime = 0;
+    if (restart) audio.currentTime = 0;
     audio.volume = 0;
     try {
       const result = audio.play();
@@ -127,6 +148,7 @@ export class SpecialUltimateBgmPlayer {
   }
 
   public stop(onComplete?: () => void) {
+    this.suspended = false;
     const audio = this.audio;
     if (!audio) {
       onComplete?.();

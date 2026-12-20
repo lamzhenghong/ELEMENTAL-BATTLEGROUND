@@ -77,4 +77,27 @@ const invalidDataSource: CloudSaveDataSource = {
 };
 await assert.rejects(() => createCloudSaveRepository(invalidDataSource).fetch('user-1'), /invalid cloud save payload/i);
 
+const validRow: GameSaveRow = {
+  user_id: 'user-1',
+  save_data: bundle.saveState,
+  pull_history: bundle.pullHistory,
+  save_version: 1,
+  revision: 2,
+  updated_at: '2026-07-20T15:00:00.000Z',
+  last_device_id: 'device-b'
+};
+for (const invalid of [
+  { save_version: 0 }, { save_version: 2 }, { save_version: NaN },
+  { user_id: 'another-user' }, { pull_history: [null] }, { pull_history: [{ name: 'missing fields' }] }
+]) {
+  const badRow = { ...validRow, ...invalid };
+  const badRepository = createCloudSaveRepository({
+    ...dataSource,
+    async selectByUserId() { return badRow; },
+    async updateIfRevisionMatches() { return badRow; }
+  });
+  await assert.rejects(badRepository.fetch('user-1'), /cloud save/i);
+  await assert.rejects(badRepository.update('user-1', 1, bundle, 'device-b'), /cloud save/i);
+}
+
 console.log('cloud save repository rules ok');

@@ -29,6 +29,11 @@ class AudioEngine {
   private lastMenuClickAt = -Infinity;
   private isMuted: boolean = false;
   private isMusicPlaying: boolean = false;
+  private readonly audioListeners = new Set<() => void>();
+  public subscribe = (listener: () => void) => {
+    this.audioListeners.add(listener);
+    return () => { this.audioListeners.delete(listener); };
+  };
   private bgmVolScale: number = 1.0;
   private sfxVolScale: number = 1.0;
 
@@ -66,10 +71,6 @@ class AudioEngine {
         noiseData[i] = (Math.random() * 2 - 1) * (1 - (i / noiseLength));
       }
 
-      // Start music if flags were active
-      if (this.isMusicPlaying) {
-        AetheriaBgmPlayer.start();
-      }
     } catch (e) {
       console.warn("Web Audio API not supported", e);
     }
@@ -77,16 +78,14 @@ class AudioEngine {
 
   public resume() {
     this.init();
-    AetheriaSpecialUltimateBgmPlayer.preload();
     if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume();
+      void this.ctx.resume().catch(() => { /* Retry on the next interaction. */ });
     }
   }
 
   public setMute(muted: boolean) {
     this.isMuted = muted;
-    AetheriaBgmPlayer.setMuted(muted);
-    AetheriaSpecialUltimateBgmPlayer.setMuted(muted);
+    this.audioListeners.forEach(listener => listener());
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.value = muted ? 0 : 0.8;
     }
@@ -98,6 +97,12 @@ class AudioEngine {
 
   public getMusicState() {
     return this.isMusicPlaying;
+  }
+
+  // The menu shows the saved preference before the browser permits playback.
+  public restoreMusicPreference(enabled: boolean) {
+    this.isMusicPlaying = enabled;
+    this.audioListeners.forEach(listener => listener());
   }
 
   public setBgmVolume(scale: number) {
@@ -126,26 +131,43 @@ class AudioEngine {
   }
 
   public resumeCombatTheme() {
-    if (!this.isMusicPlaying) return;
     AetheriaBgmPlayer.duck(1, 850);
+  }
+
+  public prepareSpecialUltimateTheme() {
+    if (this.isMusicPlaying && this.bgmVolScale > 0 && navigator.onLine !== false) {
+      AetheriaSpecialUltimateBgmPlayer.preload();
+    }
   }
 
   public playSpecialUltimateTheme() {
     this.resume();
-    if (this.isMuted) return;
+    if (!this.isMusicPlaying || this.bgmVolScale === 0 || navigator.onLine === false) return;
     this.pauseCombatTheme();
     AetheriaSpecialUltimateBgmPlayer.play();
   }
 
+  public pauseSpecialUltimateTheme() {
+    AetheriaSpecialUltimateBgmPlayer.pause();
+  }
+
+  public resumeSpecialUltimateTheme() {
+    if (this.isMusicPlaying && navigator.onLine !== false) AetheriaSpecialUltimateBgmPlayer.resume();
+  }
+
   public stopSpecialUltimateTheme(resumeCombat: boolean = true) {
     AetheriaSpecialUltimateBgmPlayer.stop();
-    if (resumeCombat) {
-      this.resumeCombatTheme();
-    }
+    // Unmounting during a cutscene must not leave the next screen ducked.
+    AetheriaBgmPlayer.duck(1, resumeCombat ? 850 : 0);
   }
 
   public changeBgmForScreen(screen: string) {
     AetheriaBgmPlayer.setBaseTrack(getScreenBgmTrack(screen));
+  }
+
+  public updateConnection(online: boolean) {
+    AetheriaBgmPlayer.setOnline(online);
+    if (!online) this.stopSpecialUltimateTheme(false);
   }
 
   public setBgmContext(track: BgmTrackId | null) {
@@ -667,8 +689,11 @@ class AudioEngine {
       this.resume();
       AetheriaBgmPlayer.start();
     } else {
+      AetheriaSpecialUltimateBgmPlayer.stop();
       this.stopBgmLoop();
+      AetheriaBgmPlayer.duck(1, 0);
     }
+    this.audioListeners.forEach(listener => listener());
     return this.isMusicPlaying;
   }
 
@@ -678,6 +703,7 @@ class AudioEngine {
     this.resume();
     // Retried on every interaction so mobile autoplay rejection can recover.
     AetheriaBgmPlayer.start();
+    this.audioListeners.forEach(listener => listener());
   }
 
   private stopBgmLoop() {

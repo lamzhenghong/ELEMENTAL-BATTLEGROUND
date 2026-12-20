@@ -36,8 +36,6 @@ const getArtifactRecommendationScore = (
 
   if (artifact.equippedTo === characterId) {
     score += 50;
-  } else if (artifact.equippedTo) {
-    score -= 200;
   }
 
   return score;
@@ -56,7 +54,8 @@ export const recommendArtifactsForCharacter = ({
     let bestScore = Number.NEGATIVE_INFINITY;
 
     for (const artifact of artifacts) {
-      if (artifact.slot !== slot) continue;
+      // Moving another hero's gear is reserved for explicit equip / loadout actions.
+      if (artifact.slot !== slot || (artifact.equippedTo && artifact.equippedTo !== characterId)) continue;
 
       const score = getArtifactRecommendationScore(
         artifact,

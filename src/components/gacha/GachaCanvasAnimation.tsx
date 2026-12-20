@@ -576,10 +576,10 @@ export default function GachaCanvasAnimation({ pullResults, onComplete }: GachaC
 
       ctx.restore(); // Restore shake translation
 
-      // Draw white screen flash
+      // Keep the meteor visible through the impact, especially on a dark screen.
       if (flashFrameCount > 0) {
-        const opacity = flashFrameCount / 12;
-        ctx.fillStyle = `rgba(255, 255, 255, ${opacity})`;
+        const opacity = 0.18 * flashFrameCount / 12;
+        ctx.fillStyle = `rgba(255, 225, 185, ${opacity})`;
         ctx.fillRect(0, 0, width, height);
         flashFrameCount--;
       }
@@ -597,9 +597,13 @@ export default function GachaCanvasAnimation({ pullResults, onComplete }: GachaC
   }, []);
 
   return (
-    <div className="fixed inset-0 bg-[#04060c] z-55 flex items-center justify-center overflow-hidden">
+    <div className="fixed inset-0 bg-[#04060c] z-[80] flex items-center justify-center overflow-hidden"
+      role="dialog" aria-modal="true" aria-label="Summon animation"
+      onKeyDown={event => { if (event.key === 'Escape') onComplete(); }}>
       <canvas ref={canvasRef} className="w-full h-full bg-transparent z-10" />
       <button
+        autoFocus type="button"
+        style={{ minHeight: 44, margin: 'env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)' }}
         onClick={onComplete}
         className="absolute bottom-4 left-4 lg:top-6 lg:right-6 lg:bottom-auto lg:left-auto z-50 px-4 py-2 bg-white/10 hover:bg-white/20 border border-white/20 text-white rounded-lg backdrop-blur-md text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 cursor-pointer flex items-center gap-1.5 shadow-md shadow-black/30 select-none"
       >

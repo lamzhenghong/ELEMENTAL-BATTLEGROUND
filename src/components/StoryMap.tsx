@@ -1,4 +1,5 @@
 import { Lock, Skull, Star } from 'lucide-react';
+import { storyRecordKey } from '../utils/storySettlement';
 import { getStageSpec } from '../data/storyStages';
 import { getStoryArtwork } from '../data/story/artwork';
 import type { StoryBackgroundId } from '../data/story/types';
@@ -59,7 +60,7 @@ export default function StoryMap({
           const unlocked = isUnlocked(index);
           const done = completed.includes(stageId);
           const boss = spec.difficulty === 'Boss';
-          const stars = starRatings[stageId] || 0;
+          const stars = starRatings[storyRecordKey(stageId, isHardMode)] || 0;
           const element = spec.enemies.find(enemy => enemy.element)?.element ?? 'Anemo';
           const nextDone = index < 4 && completed.includes(stageId);
           const nodeColor = done ? location.accent : boss ? '#f39c9c' : location.accent;

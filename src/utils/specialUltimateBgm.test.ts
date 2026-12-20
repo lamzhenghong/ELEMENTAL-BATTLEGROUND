@@ -73,6 +73,16 @@ player.play();
 assert.equal(audioInstances, 1, 'every activation must reuse the same audio element');
 assert.equal(fakeAudio.playCalls, 2);
 
+fakeAudio.currentTime = 3.5;
+player.pause();
+player.pause();
+assert.equal(fakeAudio.paused, true);
+player.resume();
+player.resume();
+assert.equal(fakeAudio.playCalls, 3);
+assert.equal(fakeAudio.currentTime, 3.5, 'pause must not restart the paired music');
+player.pause();
+
 let stopped = false;
 player.stop(() => {
   stopped = true;
@@ -80,6 +90,8 @@ player.stop(() => {
 assert.equal(fakeAudio.paused, true);
 assert.equal(fakeAudio.currentTime, 0);
 assert.equal(stopped, true);
+player.resume();
+assert.equal(fakeAudio.playCalls, 3, 'an interrupted, abandoned cast stays stopped');
 
 player.setMuted(true);
 assert.equal(fakeAudio.muted, true);

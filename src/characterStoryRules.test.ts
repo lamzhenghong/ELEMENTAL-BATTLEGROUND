@@ -160,7 +160,8 @@ for (const manifest of manifests) {
 
 const testDir = dirname(fileURLToPath(import.meta.url));
 const storyModeSource = readFileSync(join(testDir, 'components', 'StoryMode.tsx'), 'utf8');
-const appSource = readFileSync(join(testDir, 'App.tsx'), 'utf8');
+import { createInitialSaveState } from './save/gameSave';
+import { settleStoryVictory } from './utils/storySettlement';
 
 const actTwoCardStart = storyModeSource.indexOf("Act II:");
 const actThreeCardStart = storyModeSource.indexOf("Act III:");
@@ -180,12 +181,20 @@ for (const act of [1, 2, 3]) {
   assert.doesNotMatch(scriptText, /portrait|stat|power|boost|upgrade/i);
 }
 
-const charStoryBranch = appSource.slice(
-  appSource.indexOf('if (isCharStory)'),
-  appSource.indexOf('} else {', appSource.indexOf('if (isCharStory)')),
-);
-assert.doesNotMatch(charStoryBranch, /nextCharacterPortraits|inventoryItems|char_xp|ascension/i);
-assert.match(charStoryBranch, /nextGems\s*\+=/);
-assert.match(charStoryBranch, /nextMora\s*\+=/);
+for (const id of ['marina', 'aurelia', 'veyra', 'maelis', 'kaelen']) {
+  let save = createInitialSaveState();
+  for (const act of [1, 2, 3]) {
+    const stageId = `char-${id}-${act}`;
+    const before = structuredClone(save);
+    const rewards = getStageSpec(stageId).firstClearRewards;
+    save = settleStoryVictory(save, stageId, false, {}, { duration: 25, stars: 3 });
+    assert.equal(save.aetherGems - before.aetherGems, rewards.gems);
+    assert.equal(save.mora - before.mora, rewards.mora);
+    assert.deepEqual(save.characterPortraits, before.characterPortraits);
+    assert.deepEqual(save.inventoryItems, before.inventoryItems);
+    assert.deepEqual(save.characterLevels, before.characterLevels);
+    assert.deepEqual(settleStoryVictory(save, stageId, false, {}, { duration: 44, stars: 1 }), save);
+  }
+}
 
 console.log('character story rules ok');

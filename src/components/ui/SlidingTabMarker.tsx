@@ -8,7 +8,13 @@ export default function SlidingTabMarker({ selection }: { selection: string }) {
     if (!rail) return;
     const selected = rail.querySelector<HTMLElement>('[aria-current="page"], [aria-pressed="true"], [aria-selected="true"]');
     if (!selected) { setBounds({ left: 0, top: 0, width: 0 }); return; }
-    const update = () => setBounds({ left: selected.offsetLeft + 8, top: selected.offsetTop + selected.offsetHeight - 3, width: Math.max(0, selected.offsetWidth - 16) });
+    const update = () => {
+      const { offsetLeft: left, offsetWidth: width } = selected;
+      if (left < rail.scrollLeft || left + width > rail.scrollLeft + rail.clientWidth) {
+        rail.scrollLeft = left - (rail.clientWidth - width) / 2;
+      }
+      setBounds({ left: left + 8, top: selected.offsetTop + selected.offsetHeight - 3, width: Math.max(0, width - 16) });
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(rail);

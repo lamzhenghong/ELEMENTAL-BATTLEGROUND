@@ -4,13 +4,17 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { createPortal } from 'react-dom';
+import { motion, useReducedMotion } from 'motion/react';
+import { useGameOverlay } from './ui/useGameOverlay';
+import ElementSigil from './ElementSigil';
+import './gacha/SummonReveal.css';
 import { PLAYABLE_CHARACTERS } from '../data/characters';
 import { WEAPONS_DATABASE } from '../data/weapons';
-import { PlayableCharacter, ElementType, Weapon } from '../types';
-import { Sparkles, HelpCircle, History, RefreshCw, Star, X, Info, Shield, Sword, Eye, Sparkle } from 'lucide-react';
+import { ElementType, Weapon } from '../types';
+import { Sparkles, History, RefreshCw, Star, X, Info, Sword, Check, Axe, BowArrow, WandSparkles, MoveUpRight } from 'lucide-react';
 import { AetheriaAudioEngine } from '../utils/audio';
-import { LanguageType, t } from '../utils/i18n';
+import type { LanguageType } from '../utils/i18n';
 import { DAY_MS, getLimitedCharacterBannerForTime, getStandardFiveStarCharacters } from '../utils/limitedBanners';
 import CharacterRoleBadge from './CharacterRoleBadge';
 import GachaCanvasAnimation from './gacha/GachaCanvasAnimation';
@@ -22,13 +26,26 @@ import {
   getBannerImage
 } from './gacha/bannerCatalog';
 import {
-  FIVE_STAR_BASE_RATE,
+  FIVE_STAR_BASE_RATE, FIVE_STAR_HARD_PITY, FOUR_STAR_HARD_PITY,
   FOUR_STAR_BASE_RATE,
   getDuplicateWeaponMoraRefund,
   getWishCost,
   isFiveStarRoll,
   isFourStarRoll
 } from '../utils/gachaEconomy';
+
+type PullResult = {
+  id: string;
+  name: string;
+  rarity: 3 | 4 | 5;
+  isCharacter: boolean;
+  element?: ElementType;
+  isNew: boolean;
+  nextPortrait: number | null;
+};
+
+const weaponIcons = { Sword, Claymore: Axe, Bow: BowArrow, Catalyst: WandSparkles, Polearm: MoveUpRight };
+
 interface GachaSimulatorProps {
   aetherGems: number;
   mora: number;
@@ -54,7 +71,6 @@ interface GachaSimulatorProps {
 
 export default function GachaSimulator({
   aetherGems,
-  mora,
   onModifyCurrencies,
   ownedCharacterIds,
   onUnlockCharacter,
@@ -68,8 +84,7 @@ export default function GachaSimulator({
   onLogPulls,
   pullHistoryList,
   onShowAlert,
-  devCheatsEnabled = true,
-  language = 'en',
+  devCheatsEnabled = false,
   onNavigateToWikiChar,
   onNavigateToWikiWeapon,
   onRewardSourceReady,
@@ -78,8 +93,8 @@ export default function GachaSimulator({
   const [pulling, setPulling] = useState(false);
   const pullingRef = useRef(false);
   const [lastPullCount, setLastPullCount] = useState<1 | 10>(10);
-  const [currentPullResults, setCurrentPullResults] = useState<{ id: string; name: string; rarity: number; isCharacter: boolean; element?: ElementType; isNew?: boolean; nextPortrait?: number | null }[]>([]);
-  const [showSplashItem, setShowSplashItem] = useState<{ id: string; name: string; rarity: number; isCharacter: boolean; element?: ElementType } | null>(null);
+  const [currentPullResults, setCurrentPullResults] = useState<PullResult[]>([]);
+  const reducedMotion = useReducedMotion();
   const [showHistory, setShowHistory] = useState(false);
   const [historyPage, setHistoryPage] = useState(1);
   const [showRatesInfo, setShowRatesInfo] = useState(false);
@@ -90,13 +105,8 @@ export default function GachaSimulator({
   const [devFeaturedOffset, setDevFeaturedOffset] = useState(0);
 
   const [msRemaining, setMsRemaining] = useState(DAY_MS - (Date.now() % DAY_MS));
-  const [windowHeight, setWindowHeight] = useState(typeof window !== 'undefined' ? window.innerHeight : 800);
-  
-  useEffect(() => {
-    const handleResize = () => setWindowHeight(window.innerHeight);
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
+  const returnTo = useRef<HTMLButtonElement>(null);
+  useGameOverlay(showRatesInfo || showHistory || animationPhase === 'showcase' || animationPhase === 'meteor', returnTo);
   
   useEffect(() => {
     const timer = setInterval(() => {
@@ -126,9 +136,7 @@ export default function GachaSimulator({
     tag: `5★ ${selectedWeaponName}`,
     details: `GUARANTEED target: 5★ ${selectedWeaponName}. No 50/50. Select your target below.`
   } : rawActiveBanner;
-  const showSplashCharacter = showSplashItem?.isCharacter
-    ? PLAYABLE_CHARACTERS.find(character => character.id === showSplashItem.id)
-    : undefined;
+
   const featuredCharacter = activeBanner.type === 'character'
     ? PLAYABLE_CHARACTERS.find(character => character.id === activeBanner.featured5StarId)
     : undefined;
@@ -142,18 +150,7 @@ export default function GachaSimulator({
   const activePity5 = bannerPity5Star[activeBanner.id] ?? 0;
   const activePity4 = bannerPity4Star[activeBanner.id] ?? 0;
 
-  const getElementColor = (element?: ElementType) => {
-    if (!element) return 'text-slate-400';
-    switch (element) {
-      case 'Pyro': return 'text-rose-400';
-      case 'Hydro': return 'text-cyan-300';
-      case 'Cryo': return 'text-sky-200';
-      case 'Electro': return 'text-purple-300';
-      case 'Anemo': return 'text-emerald-350';
-      case 'Geo': return 'text-amber-400';
-      case 'Dendro': return 'text-green-300';
-    }
-  };
+
 
   const createWeaponFromPull = (name: string, rarity: 3 | 4 | 5): Weapon => {
     // Attempt to lookup exact template properties from our complete 30-weapons database
@@ -190,7 +187,7 @@ export default function GachaSimulator({
     setLastPullCount(pullCount);
     onModifyCurrencies(-cost, 0);
     setPulling(true);
-    setAnimationPhase('radar');
+    if (!reducedMotion) setAnimationPhase('radar');
     AetheriaAudioEngine.playClick();
     
     let localPity5 = activePity5;
@@ -202,16 +199,14 @@ export default function GachaSimulator({
     const initialOwnedWeapons = new Set(inventoryWeapons.map(w => w.name));
     const tempPortraits = { ...characterPortraits };
 
-    const results: { id: string; name: string; rarity: number; isCharacter: boolean; element?: ElementType; isNew?: boolean; nextPortrait?: number | null }[] = [];
+    const results: PullResult[] = [];
     const pullsToLog: { name: string; rarity: number }[] = [];
     let duplicateWeaponRefundTotal = 0;
-    const duplicateWeaponRefunds: { name: string; rarity: 3 | 4 | 5; mora: number }[] = [];
-
     for (let i = 0; i < pullCount; i++) {
       localPity5++;
       localPity4++;
 
-      let rolledRarity = 3;
+      let rolledRarity: PullResult['rarity'] = 3;
       let isChar = false;
       let rolledId = '';
       let rolledName = '';
@@ -325,7 +320,7 @@ export default function GachaSimulator({
           const currentLvl = tempPortraits[rolledId] || 0;
           const nextLvl = Math.min(6, currentLvl + 1);
           tempPortraits[rolledId] = nextLvl;
-          nextPortrait = nextLvl;
+          nextPortrait = nextLvl > currentLvl ? nextLvl : null;
         }
       } else {
         // Weapon
@@ -333,13 +328,8 @@ export default function GachaSimulator({
           isNew = true;
           initialOwnedWeapons.add(rolledName);
         } else {
-          duplicateWeaponRefund = getDuplicateWeaponMoraRefund(rolledRarity as 3 | 4 | 5);
+          duplicateWeaponRefund = getDuplicateWeaponMoraRefund(rolledRarity);
           duplicateWeaponRefundTotal += duplicateWeaponRefund;
-          duplicateWeaponRefunds.push({
-            name: rolledName,
-            rarity: rolledRarity as 3 | 4 | 5,
-            mora: duplicateWeaponRefund
-          });
         }
       }
 
@@ -353,360 +343,120 @@ export default function GachaSimulator({
         nextPortrait
       });
       
-      // Handle actual inventory unlocks and transfers in database ledger
       if (isChar && rolledId) {
         onUnlockCharacter(rolledId);
-      } else {
-        // If it is a weapon, dynamically forge and gift to player roster inventory so they can equip and refine!
-        if (duplicateWeaponRefund > 0) {
-          // Duplicate weapon copies are converted to Mora below.
-        } else if (onAddWeapon) {
-          const weaponObj = createWeaponFromPull(rolledName, rolledRarity as 3 | 4 | 5);
-          onAddWeapon(weaponObj);
-        }
+      } else if (!isChar && !duplicateWeaponRefund) {
+        onAddWeapon?.(createWeaponFromPull(rolledName, rolledRarity));
       }
-      
+
       pullsToLog.push({ name: rolledName, rarity: rolledRarity });
     }
 
     onLogPulls(pullsToLog);
-    if (duplicateWeaponRefundTotal > 0) {
-      onModifyCurrencies(0, duplicateWeaponRefundTotal);
-      const topRefund = duplicateWeaponRefunds.sort((a, b) => b.rarity - a.rarity)[0];
-      onShowAlert(
-        "Duplicate weapon converted to Mora.",
-        `${topRefund.name} and duplicate weapon copies returned +${duplicateWeaponRefundTotal.toLocaleString()} Mora to your account.`,
-        "success"
-      );
-    }
+    if (duplicateWeaponRefundTotal > 0) onModifyCurrencies(0, duplicateWeaponRefundTotal);
     setMaxRarityInPull(maxRarity);
     onUpdatePity(activeBanner.id, localPity5, localPity4, localGuaranteed5);
     setCurrentPullResults(results);
 
-    // Play the rising swoop audio sweep
-    AetheriaAudioEngine.playSummonSwoop(maxRarity);
+    if (reducedMotion) {
+      finishReveal(maxRarity);
+    } else {
+      AetheriaAudioEngine.playSummonSwoop(maxRarity);
+    }
 
   };
 
-  const handleAnimationComplete = () => {
+  const finishReveal = React.useCallback((rarity: number) => {
+    if (!pullingRef.current) return;
     setAnimationPhase('showcase');
-    if (maxRarityInPull >= 4) {
+    if (rarity >= 4) {
       AetheriaAudioEngine.playUltimate();
     } else {
       AetheriaAudioEngine.playWaveClear();
     }
     setPulling(false);
     pullingRef.current = false;
-  };
+  }, []);
+  const handleAnimationComplete = () => finishReveal(maxRarityInPull);
+
+  // A device without canvas support must still receive and see the committed pull.
+  useEffect(() => {
+    if (animationPhase !== 'radar' && animationPhase !== 'meteor') return;
+    const timer = window.setTimeout(() => {
+      if (animationPhase === 'radar') setAnimationPhase('meteor');
+      else finishReveal(maxRarityInPull);
+    }, animationPhase === 'radar' ? 3200 : 8500);
+    return () => window.clearTimeout(timer);
+  }, [animationPhase, maxRarityInPull, finishReveal]);
 
   return (
     <div className="bg-[#0b0f19]/85 border border-white/10 rounded-xl overflow-hidden p-5 relative flex flex-col h-full shadow-[0_10px_40px_rgba(0,0,0,0.6)] backdrop-blur-md min-h-[600px]" id="gacha_main_container">
       
-      {/* Absolute floating glowing overlay during wishing meteor */}
-      {animationPhase === 'meteor' && (
-        <GachaCanvasAnimation 
-          pullResults={currentPullResults} 
-          onComplete={handleAnimationComplete} 
-        />
+      {animationPhase === 'meteor' && createPortal(
+        <GachaCanvasAnimation pullResults={currentPullResults} onComplete={handleAnimationComplete} />,
+        document.body
       )}
 
-      {/* Splash card popup for 4* or 5* characters/weapons */}
-      <AnimatePresence>
-        {showSplashItem && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }} 
-            exit={{ opacity: 0 }} 
-            className="fixed inset-0 bg-[#04060c]/95 z-55 flex items-center justify-center p-4"
-            onClick={() => setShowSplashItem(null)}
-          >
-            <motion.div 
-              initial={{ scale: 0.85, y: 30 }}
-              animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.85, y: -30 }}
-              transition={{ type: "spring", damping: 15 }}
-              className="bg-[#0b101e] max-w-md w-full border border-white/10 rounded-2xl p-6 shadow-[0_0_120px_rgba(251,191,36,0.15)] relative text-center flex flex-col justify-between min-h-[460px]"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <button 
-                onClick={() => setShowSplashItem(null)} 
-                className="absolute top-4 right-4 p-2 bg-white/5 text-slate-400 hover:text-slate-100 rounded-full transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
+      {animationPhase === 'showcase' && currentPullResults.length > 0 && createPortal(
+        <section role="dialog" aria-modal="true" aria-labelledby="summon-heading" className="summon-reveal"
+          data-reward-source="summon-results" data-rarity={maxRarityInPull}
+          onKeyDown={event => { if (event.key === 'Escape') setAnimationPhase('none'); }}>
+          <div className="summon-reveal__content">
+            <header>
+              <Sparkles aria-hidden="true" />
+              <h3 id="summon-heading">Summon Results</h3>
+              <span><Sparkles aria-hidden="true" /> {aetherGems.toLocaleString()} Gems</span>
+            </header>
+            <div className="summon-reveal__grid" data-single={currentPullResults.length === 1}>
+              {currentPullResults.map((item, i) => {
+                const hero = item.isCharacter ? PLAYABLE_CHARACTERS.find(c => c.id === item.id) : undefined;
+                const weapon = item.isCharacter ? undefined : WEAPONS_DATABASE.find(w => w.name === item.name);
+                const Icon = weapon ? weaponIcons[weapon.weaponType] : Sword;
+                const canInspect = Boolean(item.isCharacter ? onNavigateToWikiChar : onNavigateToWikiWeapon);
+                const outcome = item.isNew ? 'New' : item.isCharacter
+                  ? item.nextPortrait === null ? 'Max portrait' : `P${item.nextPortrait}`
+                  : `+${getDuplicateWeaponMoraRefund(item.rarity).toLocaleString()} Mora`;
+                return (
+                  <motion.button type="button" key={i} className="summon-card" data-rarity={item.rarity}
+                    disabled={!canInspect} title={canInspect ? `View ${item.name} in the Wiki` : item.name}
+                    aria-label={`${item.name}, ${item.rarity} stars, ${outcome}${canInspect ? '. View in Wiki' : ''}`}
+                    initial={reducedMotion ? false : { opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.18, delay: reducedMotion ? 0 : i * 0.035 }}
+                    onClick={() => {
+                      setAnimationPhase('none');
+                      if (item.isCharacter) onNavigateToWikiChar?.(item.id);
+                      else onNavigateToWikiWeapon?.(item.name);
+                    }}>
+                    <span className="summon-card__stars" aria-hidden="true">
+                      {Array.from({ length: item.rarity }, (_, s) => <Star key={s} fill="currentColor" />)}
+                    </span>
+                    <span className="summon-card__icon">
+                      {hero ? <ElementSigil element={hero.element} /> : <Icon aria-hidden="true" />}
+                      {hero?.role && <CharacterRoleBadge role={hero.role} compact />}
+                    </span>
+                    <strong>{item.name}</strong>
+                    <span className="summon-card__outcome" data-new={item.isNew}>{outcome}</span>
+                  </motion.button>
+                );
+              })}
+            </div>
+            {currentPullResults.some(item => item.isCharacter && !item.isNew) && (
+              <p>Each duplicate hero also grants 5 Hero's Wit and 2,000 Mora.</p>
+            )}
+            <footer>
+              <button type="button" className="summon-again" onClick={() => executeWishPulls(lastPullCount)}
+                disabled={pulling || aetherGems < getWishCost(lastPullCount)}>
+                <RefreshCw aria-hidden="true" /> Summon x{lastPullCount} <span>{getWishCost(lastPullCount).toLocaleString()} Gems</span>
               </button>
-
-              <div className="space-y-6 flex-1 flex flex-col justify-center">
-                <p className="text-[10px] font-black uppercase tracking-widest text-amber-400 font-display flex justify-center items-center gap-1">
-                  <Sparkles className="w-3.5 h-3.5" /> NEW UNLOCKED ACQUISITION
-                </p>
-                
-                {/* Visual Avatar / Weapon icon frame */}
-                <div className="flex justify-center">
-                  <div className={`w-28 h-28 rounded-2xl flex items-center justify-center text-4xl font-black text-slate-950 relative border shadow-[0_0_35px_rgba(0,0,0,0.5)] ${
-                    showSplashItem.isCharacter 
-                      ? (PLAYABLE_CHARACTERS.find(c => c.id === showSplashItem.id)?.avatarPlaceholder || 'bg-amber-550')
-                      : 'bg-gradient-to-tr from-slate-700 via-indigo-950 to-slate-900 border-indigo-400/30 text-indigo-200'
-                  }`}>
-                    {showSplashItem.isCharacter ? (
-                      showSplashItem.name.charAt(0)
-                    ) : (
-                      <Sword className="w-12 h-12 text-amber-400" />
-                    )}
-                    {showSplashItem.isCharacter && (
-                      <span className="absolute -bottom-2.5 bg-slate-900 border border-white/10 text-[9px] text-slate-200 font-black px-3 py-0.5 rounded-full uppercase tracking-wider">
-                        {showSplashItem.element}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div>
-                  <h3 className="text-lg font-black text-slate-100 flex items-center justify-center gap-1.5 uppercase font-display tracking-widest">
-                    {showSplashItem.name}
-                  </h3>
-                  {showSplashCharacter?.role && (
-                    <div className="mt-2 flex justify-center">
-                      <CharacterRoleBadge role={showSplashCharacter.role} />
-                    </div>
-                  )}
-                  <div className="flex justify-center gap-0.5 mt-2">
-                    {Array.from({ length: showSplashItem.rarity }).map((_, i) => (
-                      <Star key={i} className="w-4 h-4 text-amber-400 fill-amber-400" />
-                    ))}
-                  </div>
-                </div>
-
-                <p className="text-[11px] text-slate-400 max-w-sm mx-auto leading-relaxed italic border-t border-white/5 pt-4">
-                  {showSplashItem.isCharacter 
-                    ? (PLAYABLE_CHARACTERS.find(c => c.id === showSplashItem.id)?.backstory || 'A mighty wandering companion joining your cosmic legion.')
-                    : (WEAPONS_DATABASE.find(w => w.name === showSplashItem.name)?.featureDesc || "Elite grade master armaments forged in Aetheric furnaces, complete with dynamic status parameters.")
-                  }
-                </p>
-              </div>
-
-              <div className="pt-4 border-t border-white/5 flex justify-between items-center gap-3">
-                <div className="text-left">
-                  <span className="text-[8.5px] text-slate-500 uppercase tracking-widest block font-bold">Category</span>
-                  <span className="text-[10px] font-black text-slate-200 uppercase tracking-wider font-mono">
-                    {showSplashItem.isCharacter ? 'Playable Hero' : 'Equipment Armament'}
-                  </span>
-                </div>
-                <button 
-                  onClick={() => setShowSplashItem(null)}
-                  className="bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-black uppercase tracking-wider px-5 py-2.5 rounded-lg active:scale-95 transition-all shadow-[0_0_15px_rgba(251,191,36,0.30)] cursor-pointer"
-                >
-                  CONFIRM ACQUISITION
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* SUMMON RESULTS CASCADE SHOWCASE MODAL */}
-      <AnimatePresence>
-        {animationPhase === 'showcase' && currentPullResults.length > 0 && (
-          <motion.div
-            data-reward-source="summon-results"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-[#020308]/97 z-55 flex flex-col items-center justify-center p-4 md:p-8 overflow-y-auto select-none"
-          >
-            {/* Ambient Background Particles */}
-            <div className="absolute inset-0 overflow-hidden pointer-events-none opacity-40">
-              {Array.from({ length: 4 }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className={`absolute rounded-full filter blur-xl animate-pulse ${
-                    maxRarityInPull === 5 ? 'bg-amber-500/20' : maxRarityInPull === 4 ? 'bg-purple-500/10' : 'bg-cyan-500/10'
-                  }`}
-                  style={{
-                    width: `${120 + Math.random() * 100}px`,
-                    height: `${120 + Math.random() * 100}px`,
-                    left: `${Math.random() * 100}%`,
-                    top: `${Math.random() * 100}%`,
-                    animationDuration: `${4 + Math.random() * 4}s`,
-                    animationDelay: `${idx * 0.5}s`,
-                  }}
-                />
-              ))}
-            </div>
-
-            <div 
-              className="relative z-10 max-w-5xl w-full flex flex-col items-center space-y-3 sm:space-y-6 md:space-y-8 origin-center"
-              style={{
-                transform: windowHeight < 620 ? `scale(${Math.max(0.68, windowHeight / 640)})` : 'none',
-                transformOrigin: 'center center'
-              }}
-            >
-              <div className="text-center space-y-0.5 sm:space-y-1">
-                <motion.div
-                  initial={{ scale: 0.8, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  transition={{ delay: 0.1 }}
-                  className="text-[9px] font-black uppercase tracking-[0.2em] text-indigo-400 font-mono"
-                >
-                  ⚡ SUMMON RIFT RESULTS STABILIZED ⚡
-                </motion.div>
-                <motion.h3
-                  initial={{ y: -10, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ delay: 0.2 }}
-                  className="text-lg sm:text-2xl md:text-3xl font-black text-slate-100 uppercase tracking-widest font-display text-transparent bg-clip-text bg-gradient-to-r from-slate-100 via-indigo-200 to-slate-200"
-                >
-                  Acquisition Showcase
-                </motion.h3>
-              </div>
-
-              {/* Staggered Cards Grid */}
-              <div className={`grid gap-1.5 md:gap-4 w-full justify-center ${
-                currentPullResults.length === 1 
-                  ? 'grid-cols-1 max-w-xs' 
-                  : 'grid-cols-5'
-              }`}>
-                {currentPullResults.map((item, i) => {
-                  const elColor = item.element ? getElementColor(item.element) : 'text-slate-400';
-                  const isGold = item.rarity === 5;
-                  const isPurple = item.rarity === 4;
-                  const resultCharacter = item.isCharacter
-                    ? PLAYABLE_CHARACTERS.find(character => character.id === item.id)
-                    : undefined;
-                  
-                  return (
-                    <motion.div
-                      key={i}
-                      initial={{ scale: 0.8, opacity: 0, y: 30 }}
-                      animate={{ scale: 1, opacity: 1, y: 0 }}
-                      exit={{ scale: 0.8, opacity: 0, y: -30 }}
-                      transition={{ 
-                        type: "tween", 
-                        ease: "easeOut",
-                        duration: 0.3, 
-                        delay: i * 0.04 
-                      }}
-                      style={{ willChange: "transform, opacity" }}
-                      onClick={() => {
-                        if (item.isCharacter && onNavigateToWikiChar) {
-                          AetheriaAudioEngine.playClick();
-                          setAnimationPhase('none');
-                          onNavigateToWikiChar(item.id);
-                        } else if (!item.isCharacter && onNavigateToWikiWeapon) {
-                          AetheriaAudioEngine.playClick();
-                          setAnimationPhase('none');
-                          onNavigateToWikiWeapon(item.name);
-                        }
-                      }}
-                      className={`relative rounded-lg md:rounded-xl border p-1.5 md:p-4 flex flex-col justify-between items-center text-center min-h-[110px] sm:min-h-[150px] md:min-h-[190px] transition-all overflow-hidden group cursor-pointer hover:scale-[1.03] active:scale-[0.98] ${
-                        isGold 
-                          ? 'bg-[#15130b] border-amber-400/50 shadow-[0_0_25px_rgba(245,158,11,0.2)] hover:border-amber-400' 
-                          : isPurple 
-                            ? 'bg-[#110c1b] border-purple-400/40 shadow-[0_0_20px_rgba(168,85,247,0.15)] hover:border-purple-400' 
-                            : 'bg-[#0d1222] border-white/5 shadow-md hover:border-slate-800'
-                      }`}
-                    >
-                      {/* NEW! Badge */}
-                      {item.isNew && (
-                        <div className="absolute top-1 right-1 bg-rose-500 text-white text-[6px] sm:text-[7.5px] font-black px-1 py-0.5 rounded uppercase tracking-wider z-20 shadow-sm animate-pulse">
-                          NEW!
-                        </div>
-                      )}
-
-                      {/* Element specific glow ripples */}
-                      {item.element && (
-                        <div className={`absolute -inset-1 opacity-0 group-hover:opacity-10 transition-opacity bg-radial from-current to-transparent pointer-events-none ${elColor}`} />
-                      )}
-
-                      {/* Stars count */}
-                      <div className="flex gap-0.5 z-10">
-                        {Array.from({ length: item.rarity }).map((_, sIdx) => (
-                          <Star key={sIdx} className={`w-1.5 sm:w-2 md:w-2.5 h-1.5 sm:h-2 md:h-2.5 fill-current ${
-                            isGold ? 'text-amber-400' : isPurple ? 'text-purple-400' : 'text-cyan-400'
-                          }`} />
-                        ))}
-                      </div>
-
-                      {/* Icon representation */}
-                      <div className="my-1 sm:my-2 md:my-3 z-10">
-                        <div className={`w-7 h-7 sm:w-11 sm:h-11 md:w-14 md:h-14 rounded-lg md:rounded-xl flex items-center justify-center text-[10px] sm:text-lg md:text-2xl font-black text-slate-950 border border-white/10 relative shadow-[0_4px_12px_rgba(0,0,0,0.4)] ${
-                          item.isCharacter 
-                            ? (PLAYABLE_CHARACTERS.find(c => c.id === item.id)?.avatarPlaceholder || 'bg-amber-550')
-                            : 'bg-gradient-to-tr from-slate-700 via-indigo-950 to-slate-900 border-indigo-400/20 text-indigo-200'
-                        }`}>
-                          {item.isCharacter ? (
-                            item.name.charAt(0)
-                          ) : (
-                            <Sword className="w-3.5 h-3.5 sm:w-5 sm:h-5 md:w-6 md:h-6 text-indigo-300" />
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Rarity/Category text */}
-                      <div className="space-y-0.5 md:space-y-1 z-10 w-full">
-                        <span className="text-[7.5px] sm:text-[9px] md:text-[10.5px] font-black text-slate-200 block truncate uppercase tracking-tighter w-full">
-                          {item.name}
-                          {item.nextPortrait !== undefined && item.nextPortrait !== null && (
-                            <span className="text-amber-400 font-extrabold ml-0.5">
-                              (P{item.nextPortrait})
-                            </span>
-                          )}
-                        </span>
-                        <span className={`text-[6px] sm:text-[7.5px] md:text-[8px] font-extrabold uppercase tracking-widest block font-mono ${
-                          item.element ? elColor : 'text-slate-500'
-                        }`}>
-                          {item.element ? item.element : item.rarity === 5 ? '5★ WEAPON' : item.rarity === 4 ? '4★ WEAPON' : '3★ WEAPON'}
-                        </span>
-                        {resultCharacter?.role && (
-                          <CharacterRoleBadge role={resultCharacter.role} compact className="hidden sm:inline-flex mt-1" />
-                        )}
-                        {item.isCharacter ? (
-                          <span className="text-[5.5px] sm:text-[6.5px] md:text-[7px] text-indigo-400/70 group-hover:text-indigo-300 font-black uppercase tracking-wider block font-sans mt-0.5 opacity-60 group-hover:opacity-100 transition-opacity">
-                            🔍 Wiki
-                          </span>
-                        ) : (
-                          <span className="text-[5.5px] sm:text-[6.5px] md:text-[7px] text-indigo-400/70 group-hover:text-indigo-300 font-black uppercase tracking-wider block font-sans mt-0.5 opacity-60 group-hover:opacity-100 transition-opacity">
-                            🔍 Wiki
-                          </span>
-                        )}
-                      </div>
-                    </motion.div>
-                  );
-                })}
-              </div>
-
-              {/* Actions Footer */}
-              <div className="flex flex-wrap justify-center gap-2 sm:gap-4 z-20 w-full px-4">
-                <motion.button
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.5 }}
-                  onClick={() => {
-                    executeWishPulls(lastPullCount);
-                  }}
-                  disabled={pulling}
-                  className="bg-amber-500 hover:bg-amber-400 hover:scale-[1.02] active:scale-95 text-slate-950 font-black text-[10px] sm:text-xs uppercase tracking-widest px-4 sm:px-6 py-2 sm:py-3 rounded-lg cursor-pointer transition-all shadow-[0_0_20px_rgba(245,158,11,0.35)] flex items-center gap-1"
-                >
-                  <span>🔄 Summon x{lastPullCount} More</span>
-                  <span className="text-[8px] sm:text-[10px] opacity-75 font-mono">({getWishCost(lastPullCount)} Gems)</span>
-                </motion.button>
-
-                <motion.button
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.55 }}
-                  onClick={() => {
-                    AetheriaAudioEngine.playClick();
-                    setAnimationPhase('none');
-                  }}
-                  className="bg-indigo-600 hover:bg-indigo-500 hover:scale-[1.02] active:scale-95 text-white font-black text-[10px] sm:text-xs uppercase tracking-widest px-4 sm:px-6 py-2 sm:py-3 rounded-lg cursor-pointer transition-all shadow-[0_0_20px_rgba(79,70,229,0.3)]"
-                >
-                  📥 Confirm Acquisitions
-                </motion.button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+              <button type="button" autoFocus aria-label="Confirm acquisitions" className="summon-confirm"
+                onClick={() => setAnimationPhase('none')}>
+                <Check aria-hidden="true" /> Confirm
+              </button>
+            </footer>
+          </div>
+        </section>, document.body
+      )}
 
       {/* Top Bar with credentials */}
       <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center border-b border-white/10 pb-4 gap-4">
@@ -714,11 +464,11 @@ export default function GachaSimulator({
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
             <h2 className="text-xs font-black text-slate-100 uppercase tracking-widest font-display">
-              Celestial Wish Wells
+              Celestial Summons
             </h2>
           </div>
           <p className="text-[9px] text-slate-400 mt-0.5 uppercase tracking-wide font-mono">
-            Deploy wishes inside the solar rift. All weapon drops transfer to active character loadouts.
+            Find new heroes in Party Setup and weapons in Forge.
           </p>
         </div>
 
@@ -769,6 +519,7 @@ export default function GachaSimulator({
         {limitedRotationBanners.map((b, idx) => (
           <button
             key={b.id}
+            aria-pressed={selectedBannerIdx === idx}
             onClick={() => {
               if (!pulling) setSelectedBannerIdx(idx);
             }}
@@ -837,18 +588,14 @@ export default function GachaSimulator({
                 <div className="bg-slate-900/60 p-3 rounded-lg border border-amber-400/20 flex flex-col justify-between gap-1 shadow-inner relative overflow-hidden">
                   <div className="absolute top-0 right-0 w-8 h-8 bg-amber-400/5 rotate-45 transform translate-x-4 -translate-y-4"></div>
                   <span className="text-[9px] text-amber-400 font-black tracking-wider block">5★ GUARANTEE & RATES</span>
-                  <div className="space-y-1 mt-1 text-slate-350">
+                  <div className="space-y-1 mt-1 text-slate-300">
                     <p className="flex justify-between">
                       <span className="text-slate-500">BASE RATE:</span>
-                      <span className="font-extrabold text-amber-300">0.60%</span>
+                      <span className="font-extrabold text-amber-300">{(FIVE_STAR_BASE_RATE * 100).toFixed(2)}%</span>
                     </p>
-                    <p className="flex justify-between">
-                      <span className="text-slate-500">SOFT PITY:</span>
-                      <span className="font-bold text-slate-200">74 pulls</span>
-                    </p>
-                    <p className="flex justify-between">
-                      <span className="text-slate-500">HARD PITY:</span>
-                      <span className="font-extrabold text-amber-400">90 rolls</span>
+                    <p className="flex flex-wrap justify-between gap-1">
+                      <span className="text-slate-400">Hard pity:</span>
+                      <span className="font-extrabold text-amber-400">{FIVE_STAR_HARD_PITY} pulls</span>
                     </p>
                   </div>
                 </div>
@@ -857,18 +604,14 @@ export default function GachaSimulator({
                 <div className="bg-slate-900/60 p-3 rounded-lg border border-purple-400/20 flex flex-col justify-between gap-1 shadow-inner relative overflow-hidden">
                   <div className="absolute top-0 right-0 w-8 h-8 bg-purple-400/5 rotate-45 transform translate-x-4 -translate-y-4"></div>
                   <span className="text-[9px] text-purple-400 font-black tracking-wider block">4★ GUARANTEE & RATES</span>
-                  <div className="space-y-1 mt-1 text-slate-350">
+                  <div className="space-y-1 mt-1 text-slate-300">
                     <p className="flex justify-between">
                       <span className="text-slate-500">BASE RATE:</span>
-                      <span className="font-extrabold text-purple-300">5.10%</span>
+                      <span className="font-extrabold text-purple-300">{(FOUR_STAR_BASE_RATE * 100).toFixed(2)}%</span>
                     </p>
                     <p className="flex justify-between">
                       <span className="text-slate-500">HARD PITY:</span>
-                      <span className="font-extrabold text-purple-400">10 rolls</span>
-                    </p>
-                    <p className="flex justify-between">
-                      <span className="text-slate-500">FEATURE ODDS:</span>
-                      <span className="font-bold text-slate-200">50% chance</span>
+                      <span className="font-extrabold text-purple-400">{FOUR_STAR_HARD_PITY} pulls</span>
                     </p>
                   </div>
                 </div>
@@ -877,9 +620,11 @@ export default function GachaSimulator({
                 <div className="bg-slate-900/60 p-3 rounded-lg border border-indigo-400/20 flex flex-col justify-between gap-1 shadow-inner relative overflow-hidden">
                   <div className="absolute top-0 right-0 w-8 h-8 bg-indigo-500/5 rotate-45 transform translate-x-4 -translate-y-4"></div>
                   <span className="text-[9px] text-indigo-400 font-black tracking-wider block">BANNER SYNERGY RULE</span>
-                  <div className="space-y-1 mt-1 text-slate-355">
+                  <div className="space-y-1 mt-1 text-slate-300">
                     <p className="text-[9px] text-slate-300 leading-relaxed uppercase">
-                      {activeBanner.details}
+                      {activeBanner.id === 'char_banner_1' && bannerGuaranteed5Star[activeBanner.id]
+                        ? `Your next 5-star is guaranteed to be ${activeBanner.featured5Star}.`
+                        : activeBanner.details}
                     </p>
                   </div>
                 </div>
@@ -953,7 +698,7 @@ export default function GachaSimulator({
                       strokeWidth="3.5"
                       fill="transparent"
                       strokeDasharray={2 * Math.PI * 22}
-                      strokeDashoffset={2 * Math.PI * 22 * (1 - Math.min(activePity5 / 90, 1))}
+                      strokeDashoffset={2 * Math.PI * 22 * (1 - Math.min(activePity5 / FIVE_STAR_HARD_PITY, 1))}
                       strokeLinecap="round"
                     />
                   </svg>
@@ -963,9 +708,9 @@ export default function GachaSimulator({
                 </div>
                 <div className="flex flex-col text-left">
                   <span className="text-[9px] font-black uppercase tracking-wider text-slate-400">5★ Pity Status</span>
-                  <span className="text-[10.5px] font-black font-mono text-slate-100">{activePity5} <span className="text-slate-500">/ 90</span></span>
+                  <span className="text-[10.5px] font-black font-mono text-slate-100">{activePity5} <span className="text-slate-400">/ {FIVE_STAR_HARD_PITY}</span></span>
                   <span className={`text-[8.5px] font-bold tracking-tight font-mono uppercase ${activePity5 >= 75 ? 'text-amber-400 animate-pulse' : 'text-slate-400'}`}>
-                    {activePity5 >= 75 ? '⚠️ SOFT PITY ACTIVE' : `${90 - activePity5} to guaranteed`}
+                    {Math.max(1, FIVE_STAR_HARD_PITY - activePity5)} to guaranteed
                   </span>
                   {activeBanner.type === 'character' && (
                     <span className={`text-[8.5px] font-bold tracking-tight font-mono uppercase mt-0.5 ${
@@ -1005,7 +750,7 @@ export default function GachaSimulator({
                       strokeWidth="3.5"
                       fill="transparent"
                       strokeDasharray={2 * Math.PI * 22}
-                      strokeDashoffset={2 * Math.PI * 22 * (1 - Math.min(activePity4 / 10, 1))}
+                      strokeDashoffset={2 * Math.PI * 22 * (1 - Math.min(activePity4 / FOUR_STAR_HARD_PITY, 1))}
                       strokeLinecap="round"
                     />
                   </svg>
@@ -1015,9 +760,9 @@ export default function GachaSimulator({
                 </div>
                 <div className="flex flex-col text-left">
                   <span className="text-[9px] font-black uppercase tracking-wider text-slate-400">4★ Pity Status</span>
-                  <span className="text-[10.5px] font-black font-mono text-slate-100">{activePity4} <span className="text-slate-500">/ 10</span></span>
+                  <span className="text-[10.5px] font-black font-mono text-slate-100">{activePity4} <span className="text-slate-400">/ {FOUR_STAR_HARD_PITY}</span></span>
                   <span className="text-[8.5px] font-bold tracking-tight font-mono uppercase text-slate-400">
-                    {activePity4 >= 8 ? '🔥 NEAR GUARANTEE' : `${10 - activePity4} to guaranteed`}
+                    {Math.max(1, FOUR_STAR_HARD_PITY - activePity4)} to guaranteed
                   </span>
                 </div>
               </div>
@@ -1025,21 +770,27 @@ export default function GachaSimulator({
 
             <div className="flex gap-2">
               <button 
-                onClick={() => setShowRatesInfo(true)}
+                disabled={pulling}
+                onClick={event => {
+                  returnTo.current = event.currentTarget;
+                  setShowRatesInfo(true);
+                }}
                 className="p-1.5 px-3 bg-[#0a0f1d] border border-white/10 hover:border-white/20 rounded-md flex items-center gap-1.5 hover:text-slate-200 transition-colors uppercase text-[9px] font-black tracking-wider cursor-pointer font-mono"
               >
                 <Info className="w-3.5 h-3.5 text-slate-400" />
-                <span>RATES MATRIX</span>
+                <span>Summon rates</span>
               </button>
               <button 
-                onClick={() => {
+                disabled={pulling}
+                onClick={event => {
+                  returnTo.current = event.currentTarget;
                   setHistoryPage(1);
-                  setShowHistory(!showHistory);
+                  setShowHistory(true);
                 }}
                 className="p-1.5 px-3 bg-[#0a0f1d] border border-white/10 hover:border-white/20 rounded-md flex items-center gap-1.5 hover:text-slate-200 transition-colors uppercase text-[9px] font-black tracking-wider cursor-pointer font-mono"
               >
                 <History className="w-3.5 h-3.5 text-slate-400" />
-                <span> Summons HISTORY</span>
+                <span> Summons history</span>
               </button>
             </div>
           </div>
@@ -1049,68 +800,30 @@ export default function GachaSimulator({
         <div className="bg-[#060811]/65 p-5 border border-white/10 rounded-xl flex flex-col justify-between">
           <div className="space-y-4 flex-1">
             <h4 className="text-[9px] font-black text-slate-400 uppercase tracking-widest border-b border-white/10 pb-2 font-display">
-              SUMMON MATRIX BUFFER
+              Celestial signal
             </h4>
 
-            {animationPhase === 'showcase' && currentPullResults.length > 0 ? (
-              <div className="space-y-1.5 max-h-[220px] overflow-y-auto pr-1">
-                {currentPullResults.map((r, i) => (
-                  <motion.div 
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: i * 0.05 }}
-                    key={i} 
-                    className={`p-2 rounded-lg border flex items-center justify-between ${
-                      r.rarity === 5 
-                        ? 'bg-amber-500/10 border-amber-500/30' 
-                        : r.rarity === 4 
-                          ? 'bg-purple-500/10 border-purple-500/30' 
-                          : 'bg-slate-950/45 border-white/5'
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                      <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                        r.rarity === 5 ? 'bg-amber-400 animate-pulse' : r.rarity === 4 ? 'bg-purple-400' : 'bg-slate-400'
-                      }`} />
-                      <span className="text-[11px] font-extrabold text-slate-200 uppercase tracking-tighter truncate max-w-[110px]">
-                        {r.name}
-                      </span>
-                      {r.nextPortrait !== undefined && r.nextPortrait !== null && (
-                        <span className="text-[9px] text-amber-400 font-black shrink-0">
-                          P{r.nextPortrait}
-                        </span>
-                      )}
-                      {r.isNew && (
-                        <span className="text-[8px] bg-rose-500 text-white font-black px-1 rounded shrink-0 leading-normal animate-pulse">
-                          NEW!
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1 bg-black/20 p-1 px-2 rounded shrink-0">
-                      <span className={`text-[8.5px] font-extrabold uppercase tracking-wide font-mono ${getElementColor(r.element)}`}>
-                        {r.element ? r.element : r.rarity === 5 ? '5★' : r.rarity === 4 ? '4★' : '3★'}
-                      </span>
-                    </div>
-                  </motion.div>
-                ))}
-              </div>
-            ) : (
-              <div className="relative w-full h-[180px] bg-black/20 border border-white/5 rounded-lg overflow-hidden flex flex-col items-center justify-center">
-                <GachaRadarScanner 
-                  pullResults={currentPullResults}
-                  isScanning={animationPhase === 'radar'}
-                  onScanComplete={() => {
-                    setAnimationPhase('meteor');
-                  }}
-                />
-              </div>
-            )}
+            <div className="relative w-full h-[180px] bg-black/20 border border-white/5 rounded-lg overflow-hidden flex flex-col items-center justify-center">
+              <GachaRadarScanner
+                pullResults={currentPullResults}
+                isScanning={animationPhase === 'radar'}
+                onScanComplete={() => setAnimationPhase(phase => phase === 'radar' ? 'meteor' : phase)}
+              />
+              {animationPhase === 'radar' && (
+                <button type="button" onClick={handleAnimationComplete}
+                  className="absolute bottom-2 right-2 rounded-md border border-white/20 bg-slate-950/90 px-4 text-xs font-bold">
+                  Skip Sequence
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="pt-4 border-t border-white/10 grid grid-cols-2 gap-3">
             <button
-              onClick={() => executeWishPulls(1)}
+              onClick={event => {
+                returnTo.current = event.currentTarget;
+                executeWishPulls(1);
+              }}
               disabled={pulling}
               className="bg-black/55 hover:bg-black/85 text-slate-200 border border-white/10 p-3 rounded-lg font-black text-[10px] uppercase tracking-widest flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
             >
@@ -1119,7 +832,10 @@ export default function GachaSimulator({
             </button>
 
             <button
-              onClick={() => executeWishPulls(10)}
+              onClick={event => {
+                returnTo.current = event.currentTarget;
+                executeWishPulls(10);
+              }}
               disabled={pulling}
               className="bg-amber-400 hover:bg-amber-300 text-slate-950 p-3 rounded-lg font-black text-[11px] uppercase tracking-widest flex flex-col items-center justify-center gap-0.5 shadow-lg shadow-amber-400/10 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
             >
@@ -1137,67 +853,50 @@ export default function GachaSimulator({
       </div>
 
       {/* Probability Modal info */}
-      {showRatesInfo && (
-        <div className="fixed inset-0 bg-slate-950/95 z-50 flex items-center justify-center overflow-y-auto p-4">
-          <div className="bg-[#0c0f1b] max-w-sm w-full max-h-[calc(100vh-2rem)] overflow-y-auto border border-white/15 rounded-xl p-5 space-y-4 shadow-[0_0_50px_rgba(0,0,0,0.8)]">
-            <div className="flex justify-between items-center border-b border-white/10 pb-2">
-              <h3 className="text-xs font-black text-slate-100 uppercase tracking-widest font-display">Wishes Probabilities Grid</h3>
-              <button onClick={() => setShowRatesInfo(false)} className="text-slate-400 hover:text-white cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
+      {showRatesInfo && createPortal(
+        <div role="dialog" aria-modal="true" aria-labelledby="summon-rates-title"
+          className="summon-info fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/95 p-3"
+          onClick={() => setShowRatesInfo(false)}
+          onKeyDown={event => { if (event.key === 'Escape') setShowRatesInfo(false); }}>
+          <div className="w-full max-w-md overflow-auto rounded-lg border border-white/15 bg-[#0c0f1b] px-5 pb-5 text-sm text-slate-300"
+            onClick={event => event.stopPropagation()}>
+            <div className="sticky top-0 flex items-center justify-between bg-[#0c0f1b] py-1">
+              <h3 id="summon-rates-title" className="font-display font-black uppercase text-slate-100">Summon rates</h3>
+              <button type="button" autoFocus aria-label="Close rates" onClick={() => setShowRatesInfo(false)}
+                className="grid size-11 place-items-center"><X size={18} /></button>
             </div>
-
-            <div className="space-y-3 text-[11px] font-mono uppercase">
-              {activeBanner.type === 'character' ? (
-                <>
-                  <div className="flex justify-between border-b border-white/5 pb-1">
-                    <span className="font-extrabold text-amber-400">5-Star Hero</span>
-                    <span className="text-slate-400">{(FIVE_STAR_BASE_RATE * 100).toFixed(1)}% Base (Hard 90)</span>
-                  </div>
-                  <div className="flex justify-between border-b border-white/5 pb-1">
-                    <span className="font-extrabold text-purple-400">4-Star Hero</span>
-                    <span className="text-slate-400">{(FOUR_STAR_BASE_RATE * 100).toFixed(1)}% Base (Hard 10)</span>
-                  </div>
-                  <div className="flex justify-between border-b border-white/5 pb-1">
-                    <span className="font-semibold text-slate-500">3-Star Hero</span>
-                    <span className="text-slate-500">{((1 - FIVE_STAR_BASE_RATE - FOUR_STAR_BASE_RATE) * 100).toFixed(1)}% Base</span>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="flex justify-between border-b border-white/5 pb-1">
-                    <span className="font-extrabold text-amber-400">5-Star Armament Item</span>
-                    <span className="text-slate-400">{(FIVE_STAR_BASE_RATE * 100).toFixed(1)}% Base (Hard 90)</span>
-                  </div>
-                  <div className="flex justify-between border-b border-white/5 pb-1">
-                    <span className="font-extrabold text-purple-400">4-Star Armament Item</span>
-                    <span className="text-slate-400">{(FOUR_STAR_BASE_RATE * 100).toFixed(1)}% Base (Hard 10)</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="font-semibold text-slate-500">3-Star Armament items</span>
-                    <span className="text-slate-500">{((1 - FIVE_STAR_BASE_RATE - FOUR_STAR_BASE_RATE) * 100).toFixed(1)}% Base</span>
-                  </div>
-                </>
-              )}
-            </div>
-
-            <div className="bg-slate-950 p-3 rounded border border-white/5 text-[9.5px] text-slate-400 leading-relaxed font-mono uppercase">
-              Ledger standards are verified. Rates are guaranteed by local smart contracts. Banners have completely separate pity and do not carry counts over to keep rolls strictly independent.
-            </div>
+            {([5, 4, 3] as const).map(rarity => {
+              const rate = rarity === 5 ? FIVE_STAR_BASE_RATE : rarity === 4 ? FOUR_STAR_BASE_RATE : 1 - FIVE_STAR_BASE_RATE - FOUR_STAR_BASE_RATE;
+              return <div key={rarity} className="flex items-center justify-between border-t border-white/10 py-2">
+                <b className={rarity === 5 ? 'text-amber-300' : rarity === 4 ? 'text-purple-300' : 'text-cyan-300'}>
+                  {rarity}-star {activeBanner.type === 'character' ? 'hero' : 'weapon'}
+                </b>
+                <span>{(rate * 100).toFixed(1)}% base</span>
+              </div>;
+            })}
+            <p className="mt-2">Each banner tracks its own pulls. A 5-star is guaranteed by pull {FIVE_STAR_HARD_PITY}.
+              A 4-star is due at {FOUR_STAR_HARD_PITY} pulls. If both are due, the 5-star takes priority and the 4-star stays due.</p>
+            <p className="mt-2 text-amber-200">{activeBanner.type === 'weapon'
+              ? `Every 5-star is your selected weapon: ${selectedWeaponName}.`
+              : activeBanner.id === 'char_banner_1'
+                ? 'The featured hero has a 50% chance on a 5-star. If you miss, the next 5-star is guaranteed to be featured.'
+                : 'Only standard heroes are included in this banner.'}</p>
           </div>
-        </div>
+        </div>, document.body
       )}
 
       {/* Wish History Log */}
-      {showHistory && (
-        <div className="fixed inset-0 bg-slate-950/95 z-55 flex items-center justify-center overflow-y-auto p-4" onClick={() => setShowHistory(false)}>
+      {showHistory && createPortal(
+        <div role="dialog" aria-modal="true" aria-label="Summons history"
+          onKeyDown={event => { if (event.key === 'Escape') setShowHistory(false); }}
+          className="summon-info fixed inset-0 bg-slate-950/95 z-[80] flex items-center justify-center overflow-y-auto p-3" onClick={() => setShowHistory(false)}>
           <div className="bg-[#0c0f1b] max-w-md w-full border border-white/15 rounded-xl p-5 space-y-4 flex flex-col max-h-[calc(100vh-2rem)] shadow-[0_0_50px_rgba(0,0,0,0.8)] animate-fade-in" onClick={(e) => e.stopPropagation()}>
             <div className="flex justify-between items-center border-b border-white/10 pb-2">
               <h3 className="text-xs font-black text-slate-100 uppercase tracking-widest flex items-center gap-2 font-display">
                 <History className="w-4 h-4 text-emerald-400" />
-                SUMMON MATRIX REPAIR JOURNAL
+                Summons history
               </h3>
-              <button onClick={() => setShowHistory(false)} className="text-slate-400 hover:text-white cursor-pointer">
+              <button type="button" autoFocus aria-label="Close history" onClick={() => setShowHistory(false)} className="grid size-11 place-items-center text-slate-300 hover:text-white cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1252,12 +951,12 @@ export default function GachaSimulator({
                 })()
               ) : (
                 <div className="text-center py-16 text-slate-500 text-xs italic font-mono uppercase">
-                  WISH HISTORY REGISTRY IS VACANT
+                  No summons yet.
                 </div>
               )}
             </div>
           </div>
-        </div>
+        </div>, document.body
       )}
     </div>
   );

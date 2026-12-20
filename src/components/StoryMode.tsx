@@ -12,6 +12,8 @@ import StoryCutscene from './StoryCutscene';
 import { AetheriaAudioEngine } from '../utils/audio';
 import { normalizeStoryProgress } from '../data/story/progress';
 import { applyStoryChoice } from '../storyChoiceRules';
+import { campaignBlocker, getStoryPayout, storyRecordKey } from '../utils/storySettlement';
+import { formatCombatDuration } from '../utils/combatSessionPresentation';
 import StoryMemoryArchive from './StoryMemoryArchive';
 import CharacterRoleBadge from './CharacterRoleBadge';
 import PortraitEffectFrame from './PortraitEffectFrame';
@@ -19,9 +21,11 @@ import SlidingTabMarker from './ui/SlidingTabMarker';
 import { personalizeCampaignScene } from '../utils/storyDialoguePersonalization';
 import { getStoryArtwork } from '../data/story/artwork';
 import { getArenaLocation } from '../utils/arenaLocation';
+import { getCampaignResume } from '../utils/campaignResume';
 import type { StoryBackgroundId } from '../data/story/types';
 
 interface StoryModeProps {
+  continueCampaign?: boolean;
   saveState: SaveState;
   onModifyCurrencies: (gems: number, mora: number, exp: number) => void;
   onAddItems: (itemType: 'char_xp' | 'ascension', amount: number) => void;
@@ -33,6 +37,7 @@ interface StoryModeProps {
 }
 
 export default function StoryMode({
+  continueCampaign,
   saveState,
   onModifyCurrencies,
   onAddItems,
@@ -43,9 +48,12 @@ export default function StoryMode({
   onShowAlert
 }: StoryModeProps) {
   const [activeTab, setActiveTab] = useState<'campaign' | 'characters' | 'memories'>('campaign');
-  const [selectedChapter, setSelectedChapter] = useState(1);
-  const [isHardMode, setIsHardMode] = useState(false);
-  const [selectedStageId, setSelectedStageId] = useState<string | null>(null);
+  const [entry] = useState(() => getCampaignResume(saveState.storyProgress?.completedStages));
+  const [selectedChapter, setSelectedChapter] = useState(entry.chapter);
+  const [hardSelected, setIsHardMode] = useState(false);
+  const [selectedStageId, setSelectedStageId] = useState<string | null>(
+    continueCampaign && !entry.complete ? entry.stageId : null
+  );
   const chapterStripRef = useRef<HTMLDivElement | null>(null);
   const chapterCardRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
 
@@ -61,6 +69,9 @@ export default function StoryMode({
   const [cutsceneCallback, setCutsceneCallback] = useState<((choiceSelections: StoryChoiceSelections) => void) | null>(null);
 
   const storyProgress = normalizeStoryProgress(saveState.storyProgress);
+  const hardBlocker = campaignBlocker(storyProgress, `${selectedChapter}-1`, true, devCheatsEnabled);
+  const isHardMode = hardSelected && !hardBlocker;
+  const selectedRecord = selectedStageId ? storyRecordKey(selectedStageId, isHardMode) : '';
 
   useEffect(() => {
     AetheriaAudioEngine.setBgmContext(activeTab === 'campaign'
@@ -280,7 +291,7 @@ export default function StoryMode({
           }}
           className={`min-h-12 flex-1 md:flex-initial py-2.5 px-2 sm:px-4 md:px-6 text-[9px] sm:text-xs font-black uppercase tracking-wider rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
             activeTab === 'campaign'
-              ? 'bg-indigo-650 text-white shadow-[0_0_15px_rgba(99,102,241,0.3)]'
+              ? 'bg-indigo-700 text-white shadow-[0_0_15px_rgba(99,102,241,0.3)]'
               : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
           }`}
         >
@@ -297,7 +308,7 @@ export default function StoryMode({
           }}
           className={`min-h-12 flex-1 md:flex-initial py-2.5 px-2 sm:px-4 md:px-6 text-[9px] sm:text-xs font-black uppercase tracking-wider rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
             activeTab === 'characters'
-              ? 'bg-indigo-650 text-white shadow-[0_0_15px_rgba(99,102,241,0.3)]'
+              ? 'bg-indigo-700 text-white shadow-[0_0_15px_rgba(99,102,241,0.3)]'
               : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
           }`}
         >
@@ -314,7 +325,7 @@ export default function StoryMode({
           }}
           className={`min-h-12 flex-1 md:flex-initial py-2.5 px-2 sm:px-4 md:px-6 text-[9px] sm:text-xs font-black uppercase tracking-wider rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
             activeTab === 'memories'
-              ? 'bg-indigo-650 text-white shadow-[0_0_15px_rgba(99,102,241,0.3)]'
+              ? 'bg-indigo-700 text-white shadow-[0_0_15px_rgba(99,102,241,0.3)]'
               : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
           }`}
         >
@@ -354,7 +365,7 @@ export default function StoryMode({
                   let blockClass = 'border-white/5 bg-slate-900/40 text-slate-500';
                   if (unlocked) {
                     blockClass = active
-                      ? 'border-indigo-550 bg-indigo-950/20 text-white shadow-[0_0_15px_rgba(99,102,241,0.15)] ring-1 ring-indigo-500/20'
+                      ? 'border-indigo-500 bg-indigo-950/20 text-white shadow-[0_0_15px_rgba(99,102,241,0.15)] ring-1 ring-indigo-500/20'
                       : 'border-slate-800/80 bg-slate-900/60 text-slate-300 hover:border-slate-700';
                   }
 
@@ -369,6 +380,7 @@ export default function StoryMode({
                       aria-pressed={active}
                       disabled={!unlocked}
                       onClick={() => {
+                        if (chap.id !== selectedChapter) setIsHardMode(false);
                         setSelectedChapter(chap.id);
                         AetheriaAudioEngine.playClick();
                       }}
@@ -425,26 +437,19 @@ export default function StoryMode({
                 <div className="flex items-center gap-2 bg-slate-900 border border-white/10 px-3 py-1.5 rounded-xl shadow">
                   <span className="text-[10px] font-mono uppercase text-slate-400">Campaign Difficulty:</span>
                   <button
-                    disabled={getChapterCompletionPct(selectedChapter) < 100 && !devCheatsEnabled}
+                    disabled={Boolean(hardBlocker)}
+                    aria-pressed={isHardMode}
                     onClick={() => {
-                      setIsHardMode((prev) => !prev);
+                      setIsHardMode(!isHardMode);
                       AetheriaAudioEngine.playClick();
                     }}
-                    className={`text-[9px] font-black uppercase px-2.5 py-1 rounded transition-all select-none ${
-                      getChapterCompletionPct(selectedChapter) < 100 && !devCheatsEnabled
-                        ? 'bg-slate-800 text-slate-500 cursor-not-allowed opacity-50'
-                        : 'cursor-pointer'
-                    } ${
-                      isHardMode
-                        ? 'bg-rose-600 text-white shadow-sm'
-                        : 'bg-indigo-650 text-white shadow-sm'
+                    className={`min-h-11 font-bold text-xs px-3 py-2 rounded border transition-colors disabled:cursor-not-allowed ${
+                      hardBlocker ? 'border-white/15 bg-slate-800 text-slate-300'
+                        : isHardMode ? 'border-rose-400/50 bg-rose-950 text-rose-200'
+                        : 'border-indigo-400/50 bg-indigo-950 text-indigo-100'
                     }`}
                   >
-                    {getChapterCompletionPct(selectedChapter) < 100 && !devCheatsEnabled ? (
-                      <span>🔒 Complete Chapter to Unlock</span>
-                    ) : (
-                      <span>{isHardMode ? '🔴 Hard Mode Active' : '🔵 Normal Campaign'}</span>
-                    )}
+                    {hardBlocker ?? (isHardMode ? 'Hard Mode Active' : 'Switch to Hard Mode')}
                   </button>
                 </div>
               </div>
@@ -616,6 +621,9 @@ export default function StoryMode({
                       {acts.map((act) => {
                         const isUnlocked = completedCount >= act.index - 1 || devCheatsEnabled;
                         const isCompleted = completedCount >= act.index;
+                        const actId = `char-${char.id}-${act.index}`;
+                        const payout = getStoryPayout(storyProgress, actId, false, storyProgress.storyChoices);
+                        const best = storyProgress.fastestClearTimes[actId];
 
                         let cardClass = 'border-white/5 bg-slate-950/20 text-slate-500';
                         if (isUnlocked) {
@@ -642,8 +650,14 @@ export default function StoryMode({
                                 <span className="rounded border border-indigo-500/25 bg-indigo-500/10 px-2 py-1 text-indigo-300">
                                   {act.encounterType}
                                 </span>
-                                <span className="rounded border border-amber-500/25 bg-amber-500/10 px-2 py-1 text-amber-300">Mora</span>
-                                <span className="rounded border border-cyan-500/25 bg-cyan-500/10 px-2 py-1 text-cyan-300">Gems</span>
+                                {payout.firstClear ? (
+                                  <>
+                                    <span className="rounded border border-amber-500/25 bg-amber-500/10 px-2 py-1 text-amber-300">{payout.mora.toLocaleString()} Mora</span>
+                                    <span className="rounded border border-cyan-500/25 bg-cyan-500/10 px-2 py-1 text-cyan-300">{payout.gems} Gems</span>
+                                  </>
+                                ) : (
+                                  <span className="text-emerald-300">{best ? `Best ${formatCombatDuration(best)}` : 'Rewards collected'}</span>
+                                )}
                               </div>
                             </div>
 
@@ -651,7 +665,7 @@ export default function StoryMode({
                               !isCompleted ? (
                                 <button
                                   onClick={() => handlePlayCharStoryAct(char.id, act.index)}
-                                  className="py-2 px-4 bg-indigo-650 hover:bg-indigo-550 text-white font-black text-[10px] uppercase tracking-widest rounded-lg transition-all cursor-pointer shrink-0"
+                                  className="py-2 px-4 bg-indigo-700 hover:bg-indigo-600 text-white font-black text-[10px] uppercase tracking-widest rounded-lg transition-all cursor-pointer shrink-0"
                                 >
                                   ⚔️ Play Act
                                 </button>
@@ -702,8 +716,9 @@ export default function StoryMode({
           <StoryStage
             stageId={selectedStageId}
             storyChoices={storyProgress.storyChoices}
-            previousStars={storyProgress.starRatings[selectedStageId] || 0}
-            bestClearSecs={storyProgress.fastestClearTimes[selectedStageId]}
+            progress={storyProgress}
+            previousStars={storyProgress.starRatings[selectedRecord] || 0}
+            bestClearSecs={storyProgress.fastestClearTimes[selectedRecord]}
             onDeploy={handleDeployStage}
             onClose={() => setSelectedStageId(null)}
             isHardMode={isHardMode}

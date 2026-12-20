@@ -3,19 +3,22 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useRef, useEffect, useState, useMemo } from 'react';
+import React, { useRef, useEffect, useLayoutEffect, useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import { useGameOverlay } from './ui/useGameOverlay';
 import { PLAYABLE_CHARACTERS } from '../data/characters';
 import { PlayableCharacter, ElementType, CombatCharacter, Weapon, Artifact, ArtifactSlot } from '../types';
 import { 
   Sword, Zap, ShieldAlert, Sparkles, HelpCircle, Trophy, RefreshCw, RefreshCcw, 
   Swords, Plus, Star, Pause, Play, Volume2, VolumeX, Save, Home, BookOpen,
-  Sun, CloudRain, CloudLightning, Snowflake, Layers
+  Sun, CloudRain, CloudLightning, Snowflake, Layers, Music, X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { AetheriaAudioEngine, SPECIAL_ULTIMATE_THEME_DURATION_MS } from '../utils/audio';
 import { getCombatBgmTrack } from '../utils/bgm';
 import { LanguageType, t } from '../utils/i18n';
 import { generateRandomArtifact } from '../data/artifacts';
+import ArtifactSlotIcon from './artifacts/ArtifactSlotIcon';
 import { calculateCharacterBuildStats } from '../utils/characterBuildStats';
 import { getActivePartyResonances, getPartyResonanceModifiers } from '../utils/partyResonance';
 import {
@@ -27,9 +30,10 @@ import { AetherEchoState, rollAetherEcho } from '../utils/aetherEcho';
 import {
   SPECIAL_ULTIMATE_COOLDOWN_MS,
   getAvailableSpecialUltimate,
-  type SpecialUltimateCombo
 } from '../utils/specialUltimates';
+import { BurstCutIn, ResonanceCutIn, type SpecialPresentation } from './combat/BattleCinematic';
 import MobileJoystick from './MobileJoystick';
+import ElementSigil from './ElementSigil';
 import MobileControls from './MobileControls';
 import CharacterRoleBadge from './CharacterRoleBadge';
 import PortraitEffectFrame from './PortraitEffectFrame';
@@ -60,9 +64,11 @@ import {
   WORLD_HEIGHT,
   WORLD_WIDTH
 } from './combat/canvasEffects';
-import { getStageSpec, getStoryModifier } from '../data/storyStages';
+import { getStageSpec, getStoryModifier, getStoryScene } from '../data/storyStages';
+import { getStoryArtwork } from '../data/story/artwork';
 import type { StoryChoiceSelections } from '../data/story';
 import StoryRewards from './StoryRewards';
+import { getStoryPayout } from '../utils/storySettlement';
 import {
   getCombatSessionPresentation,
   getImprovedClearTime,
@@ -70,7 +76,7 @@ import {
   type CombatSessionContext,
 } from '../utils/combatSessionPresentation';
 import {
-  getReactionDamageOutcome,
+  resolveElementalHit,
   getStatScaledAttackDamage
 } from '../utils/combatDamage';
 import {
@@ -88,7 +94,8 @@ import {
   getBulwarkProtection,
   getRelicCarrierReward,
   shouldSpawnRelicCarrier,
-  type EnemyArchetypeId
+  type EnemyArchetypeId,
+  type EnemyArchetypeRuntimeState
 } from '../utils/enemyArchetypes';
 import {
   SIPHON_DRAIN_INTERVAL_FRAMES,
@@ -106,7 +113,8 @@ import {
   CombatWeather,
   NormalWeather,
   WeatherRarity,
-  getBossPhaseEvents,
+  getBossPhase,
+  getBossMilestone,
   getComboMilestone,
   getWeatherAnnouncement,
   getWeatherDamageMultiplier,
@@ -169,10 +177,12 @@ import {
   type CampaignBossAction,
 } from '../utils/campaignBossMechanics';
 import { useCombatKeyboardInput } from './combat/useCombatKeyboardInput';
+import { isTouchGameDevice } from '../utils/mobileDevice';
 import {
   DEFAULT_MOBILE_CONTROL_LAYOUT,
   MOBILE_CONTROL_IDS,
-  clampMobileControlLayout,
+  readMobileMetrics,
+  resolveMobileControlLayout,
   toMobileControlPixelRect,
   type MobileControlId,
   type MobileControlLayout,
@@ -231,8 +241,12 @@ import {
   worldToScreen,
   type CameraFrame,
 } from '../utils/cinematicCamera';
-import { reconcileCombatParty, resolveActivePartyIndex } from '../utils/combatPartySelection';
+import { getCombatActionMember, reconcileCombatParty, resolveActivePartyIndex } from '../utils/combatPartySelection';
 import { tickCombatPartyTimers } from '../utils/combatPartyTimers';
+import {
+  advanceDodgeWindow, advanceFieldExposure, countCombatTicks, createCombatFrameClock,
+  DODGE_WINDOW_FRAMES, remainingCombatTime,
+} from '../utils/combatTiming';
 
 const EMPTY_STORY_CHOICE_SELECTIONS: StoryChoiceSelections = {};
 const EMPTY_CHARACTER_LEVELS: Record<string, number> = {};
@@ -243,6 +257,57 @@ const EMPTY_CHARACTER_ARTIFACTS: Record<string, Record<string, string>> = {};
 const EMPTY_CHARACTER_PORTRAITS: Record<string, number> = {};
 const EMPTY_DUNGEON_BUFFS: string[] = [];
 const EMPTY_DUNGEON_PARTY_STATE: Record<string, number> = {};
+const TAP_PARRY_SECONDS = 0.25;
+
+interface WaveDrop {
+  source: 'Grind' | 'Relic';
+  artifact: Artifact;
+}
+
+const emptyWaveReceipt = () => ({ gems: 0, mora: 0, exp: 0, wit: 0, drops: [] as WaveDrop[] });
+
+// The simulation stops during cinematics. Keep their wall-clock cues together so
+// hiding the tab, rotating a phone or retrying cannot resolve an abandoned hit.
+const createCastTimeline = () => {
+  type Cue = { run: () => void; timer: ReturnType<typeof setTimeout> | null; remaining: number; started: number };
+  const cues = new Set<Cue>();
+  const arm = (cue: Cue) => {
+    cue.started = performance.now();
+    cue.timer = setTimeout(() => {
+      if (cue.timer !== null && cues.delete(cue)) cue.run();
+    }, cue.remaining);
+  };
+  return {
+    get pending() { return cues.size > 0; },
+    schedule(remaining: number, run: () => void) {
+      const cue: Cue = { remaining, run, timer: null, started: 0 };
+      cues.add(cue);
+      arm(cue);
+    },
+    pause() {
+      const now = performance.now();
+      for (const cue of cues) {
+        if (cue.timer === null) continue;
+        clearTimeout(cue.timer);
+        cue.timer = null;
+        cue.remaining = Math.max(0, cue.remaining - (now - cue.started));
+      }
+    },
+    resume() {
+      for (const cue of cues) if (cue.timer === null) arm(cue);
+    },
+    clear() {
+      for (const cue of cues) if (cue.timer !== null) clearTimeout(cue.timer);
+      cues.clear();
+    }
+  };
+};
+
+// These pools can contain dozens of objects. A ref argument is evaluated on every HUD redraw.
+const useCombatResource = <T,>(make: () => T) => {
+  const [resource] = useState(make);
+  return useRef(resource);
+};
 
 interface DamageTextMeta {
   targetId: string;
@@ -289,6 +354,7 @@ interface CombatArenaProps {
   dungeonRoomType?: 'battle' | 'elite' | 'boss';
   dungeonRoomIdx?: number;
   onDungeonBattleEnd?: (victory: boolean, remainingHp: Record<string, number>, remainingUlt: Record<string, number>) => void;
+  onDungeonAttemptChange?: (event: 'ready' | 'defeat' | 'victory', party: readonly CombatCharacter[]) => void;
   // Story Mode props
   storyMode?: boolean;
   storyStageId?: string;
@@ -296,6 +362,8 @@ interface CombatArenaProps {
   storyCharacterName?: string;
   storyAct?: number;
   storyBestClearSecs?: number;
+  storyPayout?: ReturnType<typeof getStoryPayout>;
+  onStoryVictory?: (result: { stars: number; duration: number }) => void;
   storyChoiceSelections?: StoryChoiceSelections;
   isHardMode?: boolean;
   onStoryBattleEnd?: (victory: boolean, stats: { stars: number; hp: Record<string, number>; ult: Record<string, number>; duration: number; deaths: number }) => void;
@@ -322,7 +390,7 @@ export default function CombatArena({
   characterEquippedArtifacts = EMPTY_CHARACTER_ARTIFACTS,
   onAwardArtifact,
   characterPortraits = EMPTY_CHARACTER_PORTRAITS,
-  devCheatsEnabled = true,
+  devCheatsEnabled = false,
   playerLevel = 1,
   screenShakeEnabled = true,
   motionIntensity = 70,
@@ -337,6 +405,7 @@ export default function CombatArena({
   dungeonRoomType,
   dungeonRoomIdx = 0,
   onDungeonBattleEnd,
+  onDungeonAttemptChange,
   onExitToWiki,
   onAddItems,
   storyMode = false,
@@ -345,6 +414,8 @@ export default function CombatArena({
   storyCharacterName,
   storyAct,
   storyBestClearSecs,
+  storyPayout,
+  onStoryVictory,
   storyChoiceSelections = EMPTY_STORY_CHOICE_SELECTIONS,
   isHardMode = false,
   onStoryBattleEnd,
@@ -382,22 +453,20 @@ export default function CombatArena({
     return getActivePartyResonances(combatParty.map(character => character.element));
   }, [combatParty]);
 
-  // Level selector for test items
   const [battleStarted, setBattleStarted] = useState<boolean>(false);
-  const [activeUltCutscene, setActiveUltCutscene] = useState<any | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
+  const pausedAtRef = useRef<number | null>(null);
+  const startingPartyRef = useRef<CombatCharacter[]>([]);
+  const [activeUltCutscene, setActiveUltCutscene] = useState<CombatCharacter | null>(null);
   const [isUltCutsceneActive, setIsUltCutsceneActive] = useState<boolean>(false);
   const [specialUltimateCooldownReadyAt, setSpecialUltimateCooldownReadyAt] = useState<number>(0);
   const [specialUltimateNow, setSpecialUltimateNow] = useState<number>(() => Date.now());
-  const [specialUltPresentation, setSpecialUltPresentation] = useState<{
-    combo: SpecialUltimateCombo;
-    phase: 'dialogue' | 'name' | 'impact';
-    dialogueIndex: number;
-  } | null>(null);
+  const [specialUltPresentation, setSpecialUltPresentation] = useState<SpecialPresentation | null>(null);
   const [countdownValue, setCountdownValue] = useState<number | null>(null);
   const [pendingAction, setPendingAction] = useState<'restart' | 'home' | 'wiki' | 'end_run' | null>(null);
   const countdownIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const specialUltimateCooldownReadyAtRef = useRef<number>(0);
-  const specialUltimateTimeoutsRef = useRef<NodeJS.Timeout[]>([]);
+  const [castTimeline] = useState(createCastTimeline);
 
   const availableSpecialUltimate = useMemo(() => getAvailableSpecialUltimate({
     partyIds,
@@ -423,7 +492,7 @@ export default function CombatArena({
       if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
       if (weatherAnnouncementTimerRef.current) clearTimeout(weatherAnnouncementTimerRef.current);
       if (comboPulseTimerRef.current) clearTimeout(comboPulseTimerRef.current);
-      specialUltimateTimeoutsRef.current.forEach(timeoutId => clearTimeout(timeoutId));
+      castTimeline.clear();
       AetheriaAudioEngine.stopSpecialUltimateTheme(false);
       partyEffectsRef.current = clearPartyEffects(partyEffectsRef.current);
       portraitCombatRef.current = createPortraitCombatState();
@@ -434,11 +503,11 @@ export default function CombatArena({
 
   useEffect(() => {
     specialUltimateCooldownReadyAtRef.current = specialUltimateCooldownReadyAt;
-    if (specialUltimateCooldownReadyAt <= Date.now()) return;
+    if (isPaused || countdownValue !== null || specialUltimateCooldownReadyAt <= Date.now()) return;
 
     const intervalId = setInterval(() => setSpecialUltimateNow(Date.now()), 1000);
     return () => clearInterval(intervalId);
-  }, [specialUltimateCooldownReadyAt]);
+  }, [specialUltimateCooldownReadyAt, isPaused, countdownValue]);
 
   const startCountdown = (onComplete: () => void) => {
     if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
@@ -462,9 +531,7 @@ export default function CombatArena({
     }, 1000);
   };
 
-  const [showPartySelector, setShowPartySelector] = useState(false);
   const [showDesktopControls, setShowDesktopControls] = useState(false);
-  const [spawnerPreset, setSpawnerPreset] = useState<'slimes' | 'elites' | 'boss'>('slimes');
 
   // Combat status indicators
   const [perfectDodgeTriggered, setPerfectDodgeTriggered] = useState(false);
@@ -474,6 +541,8 @@ export default function CombatArena({
   const [parryCd, setParryCd] = useState(0);
   const dodgeCdRef = useRef(0);
   const parryCdRef = useRef(0);
+  const parryHeldRef = useRef(false);
+  const parryTapTimeRef = useRef(0);
   const basicAttackCooldownRef = useRef(0);
   const combatActionQueueRef = useRef(createCombatActionQueue());
   const combatActionSequenceRef = useRef(0);
@@ -499,12 +568,15 @@ export default function CombatArena({
   // Time metrics inside arena
   const [timeDisordered, setTimeDisordered] = useState(0); // perfect dodge bullet time frame left
   const [gameScore, setGameScore] = useState(0);
+  const scoreRef = useRef(0);
+  const settledEnemies = useCombatResource(() => new WeakSet<object>());
   const [bossHp, setBossHp] = useState<number | null>(null);
   const [bossMaxHp, setBossMaxHp] = useState<number>(25000);
   const [bossName, setBossName] = useState<string>('');
   const [isArtifactGrindMode, setIsArtifactGrindMode] = useState<boolean>(false);
   const [droppedArtifacts, setDroppedArtifacts] = useState<Artifact[]>([]);
-  const [activeArtifactNotification, setActiveArtifactNotification] = useState<string | null>(null);
+  const waveReceipt = useCombatResource(emptyWaveReceipt);
+  const [waveDrops, setWaveDrops] = useState<WaveDrop[]>([]);
   const [activeAetherEcho, setActiveAetherEcho] = useState<AetherEchoState | null>(null);
   const activeAetherEchoRef = useRef<AetherEchoState | null>(null);
   const [activeEchoNotification, setActiveEchoNotification] = useState<string | null>(null);
@@ -542,12 +614,11 @@ export default function CombatArena({
   }>());
   const damageTextPoolCursorRef = useRef(0);
   const damageTextGenerationRef = useRef(new Map<string, number>());
-  const damageFeedbackRef = useRef(new DamageFeedbackManager(
-    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 12 : 24,
-  ));
-  const elementalChoreographyRef = useRef(new ElementalChoreography());
-  const arenaFloorRef = useRef(new ArenaFloor());
-  const cameraDirectorRef = useRef(new CinematicCameraDirector());
+  const isMobile = isTouchGameDevice(navigator);
+  const damageFeedbackRef = useCombatResource(() => new DamageFeedbackManager(isMobile ? 12 : 24));
+  const elementalChoreographyRef = useCombatResource(() => new ElementalChoreography());
+  const arenaFloorRef = useCombatResource(() => new ArenaFloor());
+  const cameraDirectorRef = useCombatResource(() => new CinematicCameraDirector());
   const cameraFrameRef = useRef<CameraFrame>(createNeutralCameraFrame({
     playerX: 1000,
     playerY: 1000,
@@ -849,6 +920,7 @@ export default function CombatArena({
     setDomDamageTexts([]);
     resetComboState();
     perfectDodgeWindowRef.current = 0;
+    setIsDashing(false);
     perfectDodgeCooldownRef.current = 0;
     perfectDodgeDamageBuffRef.current = 0;
     bossPhaseMilestonesRef.current.clear();
@@ -870,13 +942,35 @@ export default function CombatArena({
     };
   };
 
+  // Pay immediately. The between-wave receipt only reports what was granted,
+  // including carrier drops and kills that landed before the clear bonus.
+  const grantBattleCurrency = (gems: number, mora: number, exp: number) => {
+    onEarnRewards(gems, mora, exp);
+    const receipt = waveReceipt.current;
+    receipt.gems += gems;
+    receipt.mora += mora;
+    receipt.exp += exp;
+  };
+
+  const grantBattleWit = (amount: number) => {
+    if (!onAddItems) return;
+    onAddItems('char_xp', amount);
+    waveReceipt.current.wit += amount;
+  };
+
+  const grantBattleArtifact = (artifact: Artifact, source: WaveDrop['source']) => {
+    if (!onAwardArtifact) return;
+    onAwardArtifact(artifact);
+    waveReceipt.current.drops.push({ artifact, source });
+    setDroppedArtifacts(previous => [...previous, artifact]);
+  };
+
   const awardCombatRewards = (gems: number, mora: number, exp: number) => {
     const rewards = applyWeatherRewards(gems, mora, exp);
-    onEarnRewards(rewards.gems, rewards.mora, rewards.exp);
+    grantBattleCurrency(rewards.gems, rewards.mora, rewards.exp);
     if (rewards.boosted) {
       spawnTextRef.current(playerRef.current.x, playerRef.current.y - 86, 'BLOOD MOON REWARD +20%', '#ef4444', 12, true);
     }
-    return rewards;
   };
 
   const requestCombatImpactSound = (
@@ -932,97 +1026,11 @@ export default function CombatArena({
     }
   };
 
-  const getElementUiTheme = (element: ElementType | undefined) => {
-    if (!element) return {
-      borderClass: 'border-white/10',
-      shadowGlow: 'shadow-[0_10px_40px_rgba(0,0,0,0.6)]',
-      pulseGlowClass: '',
-      bgGradient: 'from-slate-900/20 via-slate-900/40 to-slate-950/40',
-      textAccent: 'text-slate-350',
-      badgeBg: 'bg-black/40 border-white/10 text-slate-400'
-    };
-    switch (element) {
-      case 'Pyro':
-        return {
-          borderClass: 'border-red-500/50',
-          shadowGlow: 'shadow-[0_0_35px_rgba(239,68,68,0.25)]',
-          pulseGlowClass: 'theme-glow-pyro',
-          bgGradient: 'from-red-950/20 via-slate-900/40 to-slate-950/40',
-          textAccent: 'text-red-400',
-          badgeBg: 'bg-red-500/10 border-red-500/30 text-red-400'
-        };
-      case 'Hydro':
-        return {
-          borderClass: 'border-cyan-500/50',
-          shadowGlow: 'shadow-[0_0_35px_rgba(6,182,212,0.25)]',
-          pulseGlowClass: 'theme-glow-hydro',
-          bgGradient: 'from-cyan-950/20 via-slate-900/40 to-slate-950/40',
-          textAccent: 'text-cyan-400',
-          badgeBg: 'bg-cyan-500/10 border-cyan-500/30 text-cyan-400'
-        };
-      case 'Cryo':
-        return {
-          borderClass: 'border-sky-300/50',
-          shadowGlow: 'shadow-[0_0_35px_rgba(186,230,253,0.25)]',
-          pulseGlowClass: 'theme-glow-cryo',
-          bgGradient: 'from-sky-950/20 via-slate-900/40 to-slate-950/40',
-          textAccent: 'text-sky-300',
-          badgeBg: 'bg-sky-400/10 border-sky-400/30 text-sky-300'
-        };
-      case 'Electro':
-        return {
-          borderClass: 'border-purple-500/50',
-          shadowGlow: 'shadow-[0_0_35px_rgba(168,85,247,0.25)]',
-          pulseGlowClass: 'theme-glow-electro',
-          bgGradient: 'from-purple-950/20 via-slate-900/40 to-slate-950/40',
-          textAccent: 'text-purple-400',
-          badgeBg: 'bg-purple-500/10 border-purple-500/30 text-purple-400'
-        };
-      case 'Anemo':
-        return {
-          borderClass: 'border-teal-400/50',
-          shadowGlow: 'shadow-[0_0_35px_rgba(45,212,191,0.25)]',
-          pulseGlowClass: 'theme-glow-anemo',
-          bgGradient: 'from-teal-950/20 via-slate-900/40 to-slate-950/40',
-          textAccent: 'text-teal-350',
-          badgeBg: 'bg-teal-400/10 border-teal-400/30 text-teal-350'
-        };
-      case 'Geo':
-        return {
-          borderClass: 'border-amber-500/50',
-          shadowGlow: 'shadow-[0_0_35px_rgba(245,158,11,0.25)]',
-          pulseGlowClass: 'theme-glow-geo',
-          bgGradient: 'from-amber-950/20 via-slate-900/40 to-slate-950/40',
-          textAccent: 'text-amber-400',
-          badgeBg: 'bg-amber-500/10 border-amber-500/30 text-amber-400'
-        };
-      case 'Dendro':
-        return {
-          borderClass: 'border-emerald-500/50',
-          shadowGlow: 'shadow-[0_0_35px_rgba(16,185,129,0.25)]',
-          pulseGlowClass: 'theme-glow-dendro',
-          bgGradient: 'from-emerald-950/20 via-slate-900/40 to-slate-950/40',
-          textAccent: 'text-emerald-400',
-          badgeBg: 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-        };
-      default:
-        return {
-          borderClass: 'border-white/10',
-          shadowGlow: 'shadow-[0_10px_40px_rgba(0,0,0,0.6)]',
-          pulseGlowClass: '',
-          bgGradient: 'from-slate-900/20 via-slate-900/40 to-slate-950/40',
-          textAccent: 'text-slate-350',
-          badgeBg: 'bg-black/40 border-white/10 text-slate-400'
-        };
-    }
-  };
-
   // Canvas size and coordinate track
   const [dimensions, setDimensions] = useState({ width: 800, height: 400 });
 
   // Wave Survival, Pauses & Audio states
   const [currentWave, setCurrentWave] = useState<number>(1);
-  const [isPaused, setIsPaused] = useState<boolean>(false);
   const [isGameOver, setIsGameOver] = useState<boolean>(false);
   const [waveClearMessage, setWaveClearMessage] = useState<string | null>(null);
 
@@ -1063,7 +1071,6 @@ export default function CombatArena({
 
   // Refs for keyboard controls to prevent scope-binding loss in standard fast loops
   const keyboardState = useRef<Record<string, boolean>>({});
-  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   const arenaLocationRef = useRef(getArenaLocation({
     storyStageId: storyMode ? storyStageId : null,
     rogueRoom: dungeonMode ? dungeonRoomType : undefined,
@@ -1085,13 +1092,12 @@ export default function CombatArena({
   const [mobileViewport, setMobileViewport] = useState(() => ({
     width: Math.max(1, window.innerWidth),
     height: Math.max(1, window.innerHeight),
+    safeInsets: { top: 60, right: 0, bottom: 0, left: 0 },
   }));
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isMobile) return;
-    const updateViewport = () => setMobileViewport({
-      width: Math.max(1, window.innerWidth),
-      height: Math.max(1, window.innerHeight),
-    });
+    const updateViewport = () => setMobileViewport(readMobileMetrics());
+    updateViewport();
     window.addEventListener('resize', updateViewport);
     window.addEventListener('orientationchange', updateViewport);
     return () => {
@@ -1100,11 +1106,8 @@ export default function CombatArena({
     };
   }, [isMobile]);
   const mobileControlStyles = useMemo(() => {
-    const metrics = {
-      ...mobileViewport,
-      safeInsets: { top: 0, right: 0, bottom: 0, left: 0 },
-    };
-    const clamped = clampMobileControlLayout(mobileControlLayout, metrics);
+    const metrics = mobileViewport;
+    const clamped = resolveMobileControlLayout(mobileControlLayout, metrics);
     return Object.fromEntries(MOBILE_CONTROL_IDS.map(id => {
       const rect = toMobileControlPixelRect(id, clamped[id], metrics);
       return [id, {
@@ -1152,14 +1155,14 @@ export default function CombatArena({
     storyVictory,
     dungeonVictory,
     isArtifactGrindMode,
-    activeResonances: [] as { name: string; desc: string; key: string }[]
+    activeResonances
   });
 
   // Screenshake ref
   const shakeRef = useRef({ x: 0, y: 0, intensity: 0 });
 
   // Keep the loopStateRef fully synchronized on every single render
-  useEffect(() => {
+  useLayoutEffect(() => {
     loopStateRef.current = {
       combatParty,
       activePartyIndex,
@@ -1351,18 +1354,6 @@ export default function CombatArena({
 
   const getElementColorHex = (element: ElementType) => ELEMENT_VISUALS[element].color;
 
-  const getElementBadgeText = (element: ElementType) => {
-    switch (element) {
-      case 'Pyro': return 'PY';
-      case 'Hydro': return 'HY';
-      case 'Cryo': return 'CR';
-      case 'Electro': return 'EL';
-      case 'Anemo': return 'AN';
-      case 'Geo': return 'GE';
-      case 'Dendro': return 'DE';
-    }
-  };
-
   const setWaveAetherEcho = (echo: AetherEchoState | null) => {
     activeAetherEchoRef.current = echo;
     setActiveAetherEcho(echo);
@@ -1420,14 +1411,13 @@ export default function CombatArena({
     } else {
       AetheriaAudioEngine.playWaveClear();
     }
-
-    const echoId = echo.id;
-    setTimeout(() => {
-      if (activeAetherEchoRef.current?.id === echoId) {
-        setActiveEchoNotification(null);
-      }
-    }, echo.rarity === 'Legendary' ? 3600 : 2600);
   };
+
+  useEffect(() => {
+    if (!activeEchoNotification || !activeAetherEcho || !battleStarted || isPaused || countdownValue !== null) return;
+    const timeout = setTimeout(() => setActiveEchoNotification(null), activeAetherEcho.rarity === 'Legendary' ? 3600 : 2600);
+    return () => clearTimeout(timeout);
+  }, [activeAetherEcho?.id, activeEchoNotification, battleStarted, isPaused, countdownValue]);
 
   // Convert templates dynamically
   useEffect(() => {
@@ -1544,6 +1534,7 @@ export default function CombatArena({
       }
     });
 
+    startingPartyRef.current = list;
     if (list.length > 0) {
       const nextParty = reconcileCombatParty(loopStateRef.current.combatParty, list);
       loopStateRef.current.combatParty = nextParty;
@@ -1558,8 +1549,8 @@ export default function CombatArena({
       const resizeObserver = new ResizeObserver((entries) => {
         for (const entry of entries) {
           const { width, height } = entry.contentRect;
-          const w = Math.max(width, 320);
-          const h = isMobile ? Math.max(height, 200) : 400;
+          const w = Math.max(1, Math.round(width));
+          const h = Math.max(1, Math.round(height));
           setDimensions(prev => {
             if (prev.width === w && prev.height === h) {
               return prev;
@@ -1576,8 +1567,21 @@ export default function CombatArena({
 // Keyboard binding trackers moved below trigger functions to satisfy block scope compilation rules
 
   // Spawn enemies by progressive Wave — procedurally generated, scales with wave number and dungeon depth
+  const recordWave = (wave: number) => {
+    const combatState = loopStateRef.current;
+    if (combatState.storyMode || combatState.dungeonMode) return;
+    onUpdateWaveRecord?.(
+      combatState.isArtifactGrindMode ? 'artifact-grind' : 'endless-arena',
+      wave,
+      scoreRef.current,
+    );
+  };
+
   const triggerSpawnWave = (waveNum: number) => {
     waveResolvingRef.current = false;
+    setWaveClearMessage(null);
+    waveReceipt.current = emptyWaveReceipt();
+    setWaveDrops([]);
     bossPhaseMilestonesRef.current.clear();
     damageFeedbackRef.current.clear();
     elementalChoreographyRef.current.clear();
@@ -1586,6 +1590,7 @@ export default function CombatArena({
     HapticManager.stop();
     loopStateRef.current.currentWave = waveNum;
     setCurrentWave(waveNum);
+    if (waveNum > 1) recordWave(waveNum);
     setIsGameOver(false);
     setIsPaused(false);
     if (waveNum === 1) {
@@ -1690,7 +1695,6 @@ export default function CombatArena({
         const hpMultiplier = enemySpec.type === 'Boss' ? 1 : modifier?.enemyHpMultiplier ?? 1;
         const speedMultiplier = enemySpec.type === 'Boss' ? 1 : modifier?.enemySpeedMultiplier ?? 1;
         if (enemySpec.type === 'Boss') {
-          setSpawnerPreset('boss');
           const bossTpl = BOSS_TEMPLATES.find(b => b.bossType === enemySpec.bossType) || BOSS_TEMPLATES[0];
           const bossIdentity = getBossIdentityForEnemy(enemySpec.name, bossTpl.bossType);
           const hp = Math.round(bossTpl.maxHp * scaleMultiplier);
@@ -1723,7 +1727,6 @@ export default function CombatArena({
           list.push(boss);
           AetheriaAudioEngine.setBossFightActive(true);
         } else if (enemySpec.type === 'Elite') {
-          setSpawnerPreset('elites');
           const eliteTypes = [
             { name: 'Abyss Berserker', color: '#78350f', baseHp: 3500, radius: 36, speed: 1.0, telegraphType: 'circle' as const },
             { name: 'Abyss Channeler', color: '#0284c7', baseHp: 2800, radius: 35, speed: 0.9, telegraphType: 'line' as const },
@@ -1776,7 +1779,6 @@ export default function CombatArena({
     } else if (dungeonMode && dungeonRoomType) {
       const scaleMultiplier = 1 + dungeonRoomIdx * 0.15;
       if (dungeonRoomType === 'boss') {
-        setSpawnerPreset('boss');
         const boss = spawnRandomBoss('dungeon_boss_' + Date.now(), scaleMultiplier);
         setBossMaxHp(boss.maxHp);
         setBossHp(boss.hp);
@@ -1784,7 +1786,6 @@ export default function CombatArena({
         list.push(boss);
         AetheriaAudioEngine.setBossFightActive(true);
       } else if (dungeonRoomType === 'elite') {
-        setSpawnerPreset('elites');
         const numElites = 2 + Math.floor(dungeonRoomIdx / 4);
         for (let i = 0; i < numElites; i++) {
           list.push(createRandomElite(`dungeon_elite_${i}_${Date.now()}`, scaleMultiplier));
@@ -1795,7 +1796,6 @@ export default function CombatArena({
         }
         setBossHp(null);
       } else {
-        setSpawnerPreset('slimes');
         const numSlimes = 4 + Math.floor(dungeonRoomIdx / 2);
         for (let i = 0; i < numSlimes; i++) {
           list.push(createRandomSlime(`dungeon_slime_${i}_${Date.now()}`, scaleMultiplier));
@@ -1806,11 +1806,11 @@ export default function CombatArena({
         setBossHp(null);
       }
     } else {
+      const { isArtifactGrindMode } = loopStateRef.current;
       const isGrindBossWave = isArtifactGrindMode && waveNum % 10 === 0;
       const isNormalBossWave = !isArtifactGrindMode && waveNum % 5 === 0;
       
       if (isGrindBossWave || isNormalBossWave) {
-        setSpawnerPreset('boss');
         const scaleMultiplier = Math.max(1, 1 + (waveNum - 5) * 0.25);
         const boss = spawnRandomBoss('world_boss_' + Date.now(), scaleMultiplier);
         setBossMaxHp(boss.maxHp);
@@ -1829,7 +1829,6 @@ export default function CombatArena({
           theme = themes[Math.floor(Math.random() * themes.length)];
         }
         
-        setSpawnerPreset(theme === 'slimes' ? 'slimes' : 'elites');
         const scaleMultiplier = 1 + (waveNum - 1) * 0.15;
         
         if (theme === 'slimes') {
@@ -1907,20 +1906,58 @@ export default function CombatArena({
 
   // Run on startup to spawn correct wave/dungeon enemies once battle starts
   // triggerSpawnWave internally handles dungeonMode + dungeonRoomType branching
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (castTimeline.pending) {
+      castTimeline.clear();
+      setIsUltCutsceneActive(false);
+      setActiveUltCutscene(null);
+      setSpecialUltPresentation(null);
+      setTimeDisordered(0);
+      AetheriaAudioEngine.stopSpecialUltimateTheme(false);
+    }
     if (!battleStarted) return;
     triggerSpawnWave(1);
-  }, [battleStarted, dungeonMode, dungeonRoomType, storyMode, storyStageId, storyChoiceSelections]);
+  }, [battleStarted, dungeonMode, dungeonRoomIdx, dungeonRoomType, storyMode, storyStageId, storyChoiceSelections, isHardMode]);
+
+  // Entering the field includes deployment and fallback, not just a manual swap.
+  useLayoutEffect(() => {
+    const member = loopStateRef.current.activeChar;
+    if (!battleStarted || !member || member.currentHp <= 0 || (member.widsithCooldown ?? 0) > 0) return;
+    const effect = resolveWeaponEffect(member.equippedWeaponName);
+    if (effect?.id !== 'widsith') return;
+
+    const atkSong = Math.random() < 0.5;
+    const atk = atkSong ? (effect.widsithAtkPercent ?? 0) : 0;
+    const elemental = atkSong ? 0 : (effect.widsithElementalPercent ?? 0);
+    setCombatParty(party => party.map(c => c.id !== member.id ? c : {
+      ...c,
+      widsithBuffTimer: (effect.widsithDurationSeconds ?? 0) * 60,
+      widsithCooldown: (effect.widsithCooldownSeconds ?? 0) * 60,
+      widsithBuffAtk: atk,
+      widsithBuffEle: elemental,
+    }));
+    const { x, y } = playerRef.current;
+    spawnTextRef.current(x, y - 55, `WIDSITH: ${atkSong ? 'ATK' : 'ELEMENTAL'} +${Math.round((atk || elemental) * 100)}%`,
+      atkSong ? '#facc15' : '#c084fc', 12, true);
+  }, [battleStarted, activeChar?.id]);
+
+  // A wave delay belongs to this arena only; never resume a paused or replaced battle.
+  useEffect(() => {
+    if (!waveClearMessage || !battleStarted || isPaused || countdownValue !== null || isGameOver || storyMode || dungeonMode) return;
+    const timeout = setTimeout(() => deferredCombatRef.current.triggerSpawnWave(currentWave + 1), 2200);
+    return () => clearTimeout(timeout);
+  }, [waveClearMessage, currentWave, battleStarted, isPaused, countdownValue, isGameOver, storyMode, dungeonMode]);
+
+  const getActionMember = (index?: number) => getCombatActionMember<CombatCharacter>(loopStateRef.current, index);
 
   const swapPartyIndex = (idx: number) => {
     const { combatParty: currentParty, activePartyIndex: currentPartyIndex } = loopStateRef.current;
-    if (isPaused || isGameOver || countdownValue !== null) return;
-    if (idx >= currentParty.length || idx < 0 || idx === currentPartyIndex) return;
+    const swapped = getActionMember(idx);
+    if (!swapped || idx === currentPartyIndex) return;
     combatActionQueueRef.current = clearCombatActionQueue();
     attackAnticipationRef.current = null;
     skillAnticipationRef.current = null;
     setActivePartyIndex(idx);
-    const swapped = currentParty[idx];
     const echo = activeAetherEchoRef.current;
     if (echo) {
       const nextEcho = {
@@ -1946,25 +1983,6 @@ export default function CombatArena({
       
       // If this is the incoming character
       if (i === idx) {
-        // Widsith swap-in check
-        const incomingWeaponEffect = resolveWeaponEffect(charObj.equippedWeaponName);
-        if (incomingWeaponEffect?.id === 'widsith') {
-          if (!charObj.widsithCooldown || charObj.widsithCooldown <= 0) {
-            const isAtkSong = Math.random() < 0.5;
-            charObj.widsithBuffTimer = (incomingWeaponEffect.widsithDurationSeconds || 0) * 60;
-            charObj.widsithCooldown = (incomingWeaponEffect.widsithCooldownSeconds || 0) * 60;
-            if (isAtkSong) {
-              charObj.widsithBuffAtk = incomingWeaponEffect.widsithAtkPercent || 0;
-              charObj.widsithBuffEle = 0;
-              spawnFloatingDamageText(px, py - 55, `WIDSITH: ATK +${Math.round((incomingWeaponEffect.widsithAtkPercent || 0) * 100)}%`, '#facc15', 12, true);
-            } else {
-              charObj.widsithBuffAtk = 0;
-              charObj.widsithBuffEle = incomingWeaponEffect.widsithElementalPercent || 0;
-              spawnFloatingDamageText(px, py - 55, `WIDSITH: ELEMENTAL +${Math.round((incomingWeaponEffect.widsithElementalPercent || 0) * 100)}%`, '#c084fc', 12, true);
-            }
-          }
-        }
-
         // Thrilling Tales swap-out bonus: the centralized definition controls value and duration.
         const outgoing = pList[currentPartyIndex];
         const outgoingWeaponEffect = resolveWeaponEffect(outgoing?.equippedWeaponName);
@@ -1995,13 +2013,13 @@ export default function CombatArena({
     if (enemy.hp <= 0) return false;
     if (enemy.archetypeId === 'stalker') {
       const strikeFrames = enemy.archetypeState?.strikeFrames ?? 0;
-      if (strikeFrames > 0 && strikeFrames <= 12) {
-        return Math.hypot(playerRef.current.x - enemy.x, playerRef.current.y - enemy.y) < 100;
-      }
+      return strikeFrames > 0 && strikeFrames <= DODGE_WINDOW_FRAMES
+        && Math.hypot(playerRef.current.x - enemy.x, playerRef.current.y - enemy.y) < 105;
     }
-    if (enemy.telegraphTimer < 103 || enemy.telegraphTimer > 115) return false;
+    if (enemy.isFrozen > 0 || isTargetStunned(enemy.statusEffects ?? [])) return false;
+    if (enemy.telegraphTimer < 115 - DODGE_WINDOW_FRAMES || enemy.telegraphTimer >= 115) return false;
     const dmgDist = Math.hypot(playerRef.current.x - enemy.x, playerRef.current.y - enemy.y);
-    return dmgDist < 70;
+    return dmgDist < 60;
   };
 
   const isPlayerInsidePendingHazard = (hazard: any) => {
@@ -2013,31 +2031,27 @@ export default function CombatArena({
       && hazard.type !== 'archetype_mimic_warning'
       && hazard.type !== 'campaign_boss_warning'
     ) return false;
-    if (hazard.timer > 12) return false;
+    if (hazard.timer <= 0 || hazard.timer > DODGE_WINDOW_FRAMES) return false;
     const distance = Math.hypot(
       playerRef.current.x - hazard.x,
       playerRef.current.y - hazard.y,
     );
-    const insideOuter = distance < hazard.radius + playerRef.current.radius;
-    const outsideInner = hazard.innerRadius === undefined
-      || distance > Math.max(0, hazard.innerRadius - playerRef.current.radius);
-    return insideOuter && outsideInner;
+    return distance < hazard.radius && (hazard.innerRadius === undefined || distance > hazard.innerRadius);
   };
 
   const hasPerfectDodgeThreat = () => {
     if (enemiesRef.current.some(isPlayerInsidePendingEnemyStrike)) return true;
     if (bossProjectilesRef.current.some(isPlayerInsidePendingHazard)) return true;
     const lightningWarning = lightningWarningRef.current;
-    if (lightningWarning && lightningWarning.timer <= 12) {
+    if (lightningWarning && lightningWarning.timer <= DODGE_WINDOW_FRAMES) {
       return Math.hypot(playerRef.current.x - lightningWarning.x, playerRef.current.y - lightningWarning.y) < 45 + playerRef.current.radius;
     }
     return false;
   };
 
   const triggerDodgeDash = () => {
-    const { isDashing: currentIsDashing, combatParty: currentParty, activePartyIndex: currentPartyIndex } = loopStateRef.current;
-    const currentActiveChar = currentParty[currentPartyIndex] || null;
-    if (currentIsDashing || !currentActiveChar || dodgeCdRef.current > 0) return;
+    const currentActiveChar = getActionMember();
+    if (!currentActiveChar || dodgeCdRef.current > 0) return;
     
     // Stamina sprint requirement: dash costs 20 stamina
     if (staminaRef.current < 20) {
@@ -2054,7 +2068,9 @@ export default function CombatArena({
     setDodgeCd(baseCd);
 
     setIsDashing(true);
-    perfectDodgeWindowRef.current = 12;
+    perfectDodgeWindowRef.current = DODGE_WINDOW_FRAMES;
+    // Check the position being evaded before moving out of the warning.
+    if (hasPerfectDodgeThreat()) triggerPerfectDodge();
     if (currentActiveChar.id === 'veyra') {
       dispatchPortraitEvent({
         kind: 'veyra-dodge', characterId: 'veyra', portraitLevel: currentActiveChar.portraitLevel ?? 0
@@ -2092,34 +2108,38 @@ export default function CombatArena({
       spawnAetherEchoPulse('Echo Dodge', echo, 10);
     }
 
-    // Quick invincibility glide reset
-    setTimeout(() => {
-      setIsDashing(false);
-    }, 150);
+  };
 
-    // Filter telegraph triggers nearby for Perfect Dodge checks
-    enemiesRef.current.forEach(enemy => {
-      if (false && enemy.telegraphTimer > 5 && enemy.telegraphTimer < 45) {
-        const dx = playerRef.current.x - enemy.x;
-        const dy = playerRef.current.y - enemy.y;
-        const dist = Math.hypot(dx, dy);
-        
-        // Perfect dodge distance threshold
-        if (dist < enemy.radius + 100) {
-          triggerPerfectDodge();
-        }
-      }
+  // Later hits in this frame need the new HP and energy before React commits.
+  // Only queue a pure update: React may replay it, even for a lethal hit.
+  const updateLiveParty = (change: (c: CombatCharacter, index: number) => CombatCharacter) => {
+    const state = loopStateRef.current;
+    state.combatParty = state.combatParty.map(change);
+    state.activeChar = state.combatParty[state.activePartyIndex] ?? null;
+    setCombatParty(party => party.map(change));
+  };
+
+  const updateEnergy = (nextEnergy: (c: CombatCharacter) => number) => {
+    updateLiveParty(c => {
+      const ultimateEnergy = Math.max(0, Math.min(c.ultimateMaxEnergy, nextEnergy(c)));
+      return ultimateEnergy === c.ultimateEnergy ? c : { ...c, ultimateEnergy };
     });
-    if (hasPerfectDodgeThreat()) {
-      triggerPerfectDodge();
-    }
+  };
+
+  const grantEnergy = (id: string, amount: number) => {
+    updateEnergy(c => c.id === id ? c.ultimateEnergy + amount : c.ultimateEnergy);
+  };
+
+  const grantAttackEnergy = (character: CombatCharacter, amount: number) => {
+    const { dungeonMode, dungeonBuffs } = loopStateRef.current;
+    const matrix = dungeonMode && dungeonBuffs.includes('Recharge Matrix') ? 1.5 : 1;
+    grantEnergy(character.id, amount * matrix * (1 + (character.energyRecharge ?? 0)) * getWeatherEnergyMultiplier(weatherRef.current));
   };
 
   const triggerPerfectDodge = () => {
     if (perfectDodgeCooldownRef.current > 0) return false;
     const { activePartyIndex: currentPartyIndex } = loopStateRef.current;
     perfectDodgeCooldownRef.current = 24;
-    perfectDodgeWindowRef.current = 0;
     perfectDodgeDamageBuffRef.current = 1;
     setPerfectDodgeTriggered(true);
     setPerfectDodgeFlash(true);
@@ -2130,12 +2150,7 @@ export default function CombatArena({
     AetheriaAudioEngine.playWaveClear();
 
     // Reward a small ultimate charge and empower the next player hit.
-    setCombatParty(pList => pList.map((c, i) => {
-      if (i === currentPartyIndex) {
-        return { ...c, ultimateEnergy: Math.min(c.ultimateMaxEnergy, c.ultimateEnergy + 10) };
-      }
-      return c;
-    }));
+    grantEnergy(loopStateRef.current.combatParty[currentPartyIndex].id, 10);
 
     // Alert floats
     const px = playerRef.current.x;
@@ -2146,8 +2161,6 @@ export default function CombatArena({
       shakeRef.current.intensity = 7;
     }
     setTimeout(() => setPerfectDodgeFlash(false), 180);
-    spawnFloatingDamageText(px, py - 65, '⚡ PERFECT DODGE ⚡', '#a855f7', 16, true);
-    spawnFloatingDamageText(px, py - 22, 'SLOW-MO WINDOW', '#93c5fd', 10);
 
     setTimeout(() => {
       setPerfectDodgeTriggered(false);
@@ -2155,20 +2168,54 @@ export default function CombatArena({
     return true;
   };
 
-  const triggerParryBlock = () => {
-    const { combatParty: currentParty, activePartyIndex: currentPartyIndex } = loopStateRef.current;
-    const currentActiveChar = currentParty[currentPartyIndex] || null;
-    if (!currentActiveChar || parryCdRef.current > 0) return;
+  const triggerParryBlock = (held = true) => {
+    if (!getActionMember() || parryCdRef.current > 0) return;
 
     // Set 1.0 second cooldown
     parryCdRef.current = 1.0;
     setParryCd(1.0);
 
+    parryHeldRef.current = held;
+    parryTapTimeRef.current = TAP_PARRY_SECONDS;
+    loopStateRef.current.isParrying = true;
     setIsParrying(true);
     
     // Play SFX
     AetheriaAudioEngine.playParry();
-    HapticManager.trigger('PARRY');
+  };
+
+  const releaseParry = (immediate = false) => {
+    parryHeldRef.current = false;
+    if (immediate) parryTapTimeRef.current = 0;
+    if (!parryTapTimeRef.current) {
+      loopStateRef.current.isParrying = false;
+      setIsParrying(false);
+    }
+  };
+
+  const healFromSkill = (ratio: number, ticks: number, targetIndex?: number) => {
+    const strength = ratio * getWeatherHealingMultiplier(weatherRef.current);
+    updateLiveParty((c, i) => {
+      if ((targetIndex !== undefined && i !== targetIndex) || c.currentHp <= 0 || c.currentHp >= c.maxHp) return c;
+      const amount = Math.round(c.maxHp * strength) * ticks;
+      return { ...c, currentHp: Math.min(c.maxHp, c.currentHp + amount) };
+    });
+  };
+
+  const newShieldHp = (amount: number) => {
+    const { shieldStrength } = getPartyResonanceModifiers(loopStateRef.current.activeResonances);
+    return Math.round(amount * (1 + shieldStrength));
+  };
+
+  const replacePersonalShield = (element: ElementType | null, weight: number) => {
+    // A magma pulse belongs to this shield, not to the hero or to later Pyro shards.
+    const state = partyEffectsRef.current;
+    if (state.effects.some(effect => effect.sourceCharacterId === 'ignis')) {
+      updatePartyEffects({ ...state, effects: state.effects.filter(effect => effect.sourceCharacterId !== 'ignis') });
+    }
+    loopStateRef.current.shieldWeight = weight;
+    setShieldWeight(weight);
+    setShieldActive(element);
   };
 
   const resolveElementalSkill = (action: QueuedCombatAction) => {
@@ -2206,6 +2253,22 @@ export default function CombatArena({
     const skillKit = getCharacterKit(currentActiveChar.id);
     const skillDealsDirectDamage = skillKit?.skill.directDamage ?? true;
     const skillReactionContext = createReactionContext('elemental-skill', skillDealsDirectDamage);
+    const weaponEffect = resolveWeaponEffect(currentActiveChar.equippedWeaponName);
+    // Each hit can roll, but the cast commits the reset and weapon lockout together.
+    let sacrificialReset = false;
+    const hitWithSkill = (enemy: any, multiplier: number) => {
+      applySkillDamage(
+        enemy,
+        getStatScaledAttackDamage(currentActiveChar.atk, currentActiveChar.skills.skill.damageMultiplier, multiplier),
+        currentActiveChar.element,
+        skillReactionContext
+      );
+      if (!sacrificialReset && weaponEffect?.sacrificialChance && (currentActiveChar.sacrificialCooldown ?? 0) <= 0
+        && Math.random() < weaponEffect.sacrificialChance) {
+        sacrificialReset = true;
+        spawnTextRef.current(px, py - 45, '🔄 SACRIFICIAL RESET!', '#38bdf8', 12, true);
+      }
+    };
     lastPlayerSkillRef.current = {
       name: currentActiveChar.skills.skill.name,
       element: currentActiveChar.element,
@@ -2224,16 +2287,31 @@ export default function CombatArena({
       const shieldCap = currentActiveChar.id === 'maelis' && isPortraitTierActive(currentActiveChar.portraitLevel ?? 0, 3)
         ? 4000
         : shieldEffect.cap;
-      partyEffectsRef.current = addMaelisShield(partyEffectsRef.current, shieldEffect.amount, shieldCap);
+      partyEffectsRef.current = addMaelisShield(partyEffectsRef.current, newShieldHp(shieldEffect.amount), shieldCap);
       setPartyEffectRevision(revision => revision + 1);
       spawnFloatingDamageText(px, py - 78, `PARTY SHIELD ${partyEffectsRef.current.shield?.currentHp}/${shieldCap}`, '#4ade80', 13, true);
     }
 
-    if (currentActiveChar.id === 'goliath') {
+    if (currentActiveChar.id === 'chloe' || currentActiveChar.id === 'marina') {
+      healFromSkill(currentActiveChar.id === 'chloe' ? 0.05 : 0.06, 1, currentPartyIndex);
+    } else if (currentActiveChar.id === 'flora') {
+      updatePartyEffects({ ...partyEffectsRef.current, floraHealingRemaining: 3 });
+    } else if (currentActiveChar.id === 'ignis' || currentActiveChar.id === 'brock') {
+      const magma = currentActiveChar.id === 'ignis';
+      const amount = newShieldHp(currentActiveChar.maxHp * (magma ? 0.10 : 0.06));
+      if (amount >= loopStateRef.current.shieldWeight) {
+        replacePersonalShield(currentActiveChar.element, amount);
+        if (magma) {
+          updatePartyEffects(addPeriodicField(partyEffectsRef.current, {
+            sourceCharacterId: 'ignis', x: px, y: py, radius: 150, duration: Number.POSITIVE_INFINITY,
+            snapshotAtk: currentActiveChar.atk, attackMultiplier: 0.2, tickInterval: 2
+          }));
+        }
+      }
+    } else if (currentActiveChar.id === 'goliath') {
       const shieldMultiplier = isPortraitTierActive(currentActiveChar.portraitLevel ?? 0, 2) ? 1.2 : 1;
-      const goliathShield = Math.round(currentActiveChar.def * 4 * shieldMultiplier);
-      setShieldActive('Geo');
-      setShieldWeight(previous => Math.max(previous, goliathShield));
+      const goliathShield = newShieldHp(currentActiveChar.def * 4 * shieldMultiplier);
+      replacePersonalShield('Geo', Math.max(loopStateRef.current.shieldWeight, goliathShield));
       spawnFloatingDamageText(px, py - 78, `OBSIDIAN AEGIS ${goliathShield}`, '#fbbf24', 13, true);
     }
 
@@ -2256,14 +2334,14 @@ export default function CombatArena({
           skillDamageMultiplier *= 1 + Math.min(4, portraitCombatRef.current.zephyrRecordedElements.length) * 0.1;
         }
         if (isRaijinRecast) skillDamageMultiplier *= 0.8;
-        applySkillDamage(
-          enemy,
-          getStatScaledAttackDamage(currentActiveChar.atk, currentActiveChar.skills.skill.damageMultiplier, skillDamageMultiplier),
-          currentActiveChar.element,
-          skillReactionContext,
-          false,
-          false
-        );
+        hitWithSkill(enemy, skillDamageMultiplier);
+        if (currentActiveChar.id === 'verdant' && enemy.hp > 0) {
+          const duration = 2 * getReactionFieldModifiers(partyEffectsRef.current, enemy.x, enemy.y).crowdControlDurationMultiplier;
+          enemy.statusEffects = applyCombatStatus(enemy.statusEffects ?? [], {
+            id: 'root:verdant:skill', type: 'root', sourceCharacterId: 'verdant', sourceAbility: 'skill',
+            duration, remainingDuration: duration, strength: 1, stackBehavior: 'refresh', visualKind: 'rooted'
+          }, getEnemyTargetClass(enemy)).statuses;
+        }
         skillKit?.skill.effects.forEach(effect => {
           if (effect.kind !== 'party-shield') {
             applyKitStatusEffect(enemy, effect, currentActiveChar.id, 'skill', currentActiveChar.atk);
@@ -2314,18 +2392,18 @@ export default function CombatArena({
         const dist = Math.hypot(dx, dy);
 
         if (dist < skillRadius + enemy.radius) {
-          applySkillDamage(enemy, getStatScaledAttackDamage(currentActiveChar.atk, currentActiveChar.skills.skill.damageMultiplier, echo.damageMultiplier), currentActiveChar.element, skillReactionContext, false, false);
+          hitWithSkill(enemy, echo.damageMultiplier);
           spawnTextRef.current(enemy.x, enemy.y - enemy.radius - 35, `ECHO x${echo.damageMultiplier}`, echo.auraColor, 10, echo.rarity === 'Legendary');
         }
       });
     }
 
     // Reset skill cooldowns
+    grantAttackEnergy(currentActiveChar, 25);
     setCombatParty(pList => pList.map((c, i) => {
       if (i === currentPartyIndex) {
         const has2Electro = loopStateRef.current.activeResonances.some(r => r.key === 'electro');
         const has2Anemo = loopStateRef.current.activeResonances.some(r => r.key === 'anemo');
-        const weaponEffect = resolveWeaponEffect(c.equippedWeaponName);
 
         let cdMultiplier = 1.0;
         if (has2Electro) cdMultiplier *= 0.80;
@@ -2341,11 +2419,6 @@ export default function CombatArena({
         const roleAdjustedCooldown = getRoleAdjustedCooldown(c.skills.skill.cooldown, c.role ?? 'sub-dps', 'skill');
         const skillCdMax = Math.max(0, roleAdjustedCooldown * cdMultiplier - portraitCooldownReduction);
 
-        const resonanceEnergyMult = 1 + (c.energyRecharge || 0);
-        const energyMultiplier = (loopStateRef.current.dungeonMode && loopStateRef.current.dungeonBuffs.includes('Recharge Matrix') ? 1.5 : 1.0) *
-          resonanceEnergyMult *
-          getWeatherEnergyMultiplier(weatherRef.current);
-
         let debateTimerVal = c.debateClubTimer || 0;
         if (weaponEffect?.id === 'debate-club') {
           debateTimerVal = (weaponEffect.aoeProcDurationSeconds || 0) * 60;
@@ -2353,9 +2426,9 @@ export default function CombatArena({
 
         return { 
           ...c, 
-          skillCooldownRemaining: skillCdMax, 
+          skillCooldownRemaining: sacrificialReset ? 0 : skillCdMax,
+          sacrificialCooldown: sacrificialReset ? (weaponEffect?.sacrificialCooldownSeconds ?? 0) * 60 : c.sacrificialCooldown,
           debateClubTimer: debateTimerVal,
-          ultimateEnergy: Math.min(c.ultimateMaxEnergy, c.ultimateEnergy + 25 * energyMultiplier) 
         };
       }
       return c;
@@ -2363,8 +2436,7 @@ export default function CombatArena({
   };
 
   const triggerElementalSkill = () => {
-    const { combatParty: currentParty, activePartyIndex: currentPartyIndex } = loopStateRef.current;
-    const currentActiveChar = currentParty[currentPartyIndex] || null;
+    const currentActiveChar = getActionMember();
     if (!currentActiveChar) return;
     const isRaijinRecast = currentActiveChar.id === 'raijin'
       && isPortraitTierActive(currentActiveChar.portraitLevel ?? 0, 3)
@@ -2399,16 +2471,11 @@ export default function CombatArena({
     });
   };
 
-  const clearSpecialUltimateTimeouts = () => {
-    specialUltimateTimeoutsRef.current.forEach(timeoutId => clearTimeout(timeoutId));
-    specialUltimateTimeoutsRef.current = [];
-  };
-
   const triggerUltimate = () => {
     if (specialUltPresentation || loopStateRef.current.isUltCutsceneActive) return;
+    if (!enemiesRef.current.some(enemy => enemy.hp > 0)) return;
 
-    const { combatParty: currentParty, activePartyIndex: currentPartyIndex } = loopStateRef.current;
-    const currentActiveChar = currentParty[currentPartyIndex] || null;
+    const currentActiveChar = getActionMember();
     if (!currentActiveChar) return;
 
     if (currentActiveChar.ultimateEnergy < currentActiveChar.ultimateMaxEnergy) {
@@ -2436,14 +2503,10 @@ export default function CombatArena({
     AetheriaAudioEngine.playUltimate();
 
     // Reset energy immediately to prevent double cast
-    setCombatParty(pList => pList.map((c, i) => {
-      if (i === currentPartyIndex) {
-        return { ...c, ultimateEnergy: 0 };
-      }
-      return c;
-    }));
+    updateEnergy(c => c.id === currentActiveChar.id ? 0 : c.ultimateEnergy);
 
     const resolveUltimateImpact = () => {
+      const { applySkillDamage, applyKitStatusEffect, dispatchPortraitEvent } = deferredCombatRef.current;
       setIsUltCutsceneActive(false);
       setActiveUltCutscene(null);
 
@@ -2586,34 +2649,24 @@ export default function CombatArena({
       resolveUltimateImpact();
     } else {
       // Delay damage and visual explosion resolution by 750ms to match the cutscene duration.
-      setTimeout(resolveUltimateImpact, 750);
+      castTimeline.schedule(750, resolveUltimateImpact);
     }
   };
 
   const triggerSpecialUltimate = () => {
-    if (specialUltPresentation || loopStateRef.current.isUltCutsceneActive) return;
-
+    const currentActiveChar = getActionMember();
+    if (!currentActiveChar || specialUltPresentation || !enemiesRef.current.some(enemy => enemy.hp > 0)) return;
     const now = Date.now();
-    const {
-      combatParty: currentParty,
-      activePartyIndex: currentPartyIndex,
-      isPaused: currentIsPaused,
-      isGameOver: currentIsGameOver,
-      countdownValue: currentCountdownValue
-    } = loopStateRef.current;
-    if (currentIsPaused || currentIsGameOver || currentCountdownValue !== null) return;
-
-    const currentActiveChar = currentParty[currentPartyIndex] || null;
     const available = getAvailableSpecialUltimate({
       partyIds,
-      combatParty: currentParty,
-      activeCharacterId: currentActiveChar?.id,
+      combatParty: loopStateRef.current.combatParty,
+      activeCharacterId: currentActiveChar.id,
       playerLevel,
       devCheatsEnabled,
       cooldownReadyAt: specialUltimateCooldownReadyAtRef.current,
       now
     });
-    if (!currentActiveChar || !available) {
+    if (!available) {
       AetheriaAudioEngine.playClick();
       return;
     }
@@ -2627,13 +2680,10 @@ export default function CombatArena({
     const impactColor = combo.style === 'vapor' ? '#fb923c' : '#a855f7';
     const secondaryColor = combo.style === 'vapor' ? '#22d3ee' : '#22c55e';
     const resetParticipantEnergy = () => {
-      setCombatParty(prev => {
-        const next = prev.map(c => participantIds.has(c.id) ? { ...c, ultimateEnergy: 0 } : c);
-        loopStateRef.current.combatParty = next;
-        return next;
-      });
+      updateEnergy(c => participantIds.has(c.id) ? 0 : c.ultimateEnergy);
     };
     const resolveSpecialUltimateImpact = () => {
+      const { applySkillDamage } = deferredCombatRef.current;
       if (!disableGameplayCutscenes) {
         setSpecialUltPresentation(prev => prev ? { ...prev, phase: 'impact' } : prev);
       }
@@ -2683,7 +2733,7 @@ export default function CombatArena({
       cameraDirectorRef.current.triggerUltimateRecovery(px, py);
     };
 
-    clearSpecialUltimateTimeouts();
+    castTimeline.clear();
     setSpecialUltimateCooldownReadyAt(now + SPECIAL_ULTIMATE_COOLDOWN_MS);
     specialUltimateCooldownReadyAtRef.current = now + SPECIAL_ULTIMATE_COOLDOWN_MS;
     setSpecialUltimateNow(now);
@@ -2707,24 +2757,20 @@ export default function CombatArena({
 
     resetParticipantEnergy();
 
-    specialUltimateTimeoutsRef.current = [
-      setTimeout(() => {
-        setSpecialUltPresentation(prev => prev ? { ...prev, dialogueIndex: 1 } : prev);
-      }, 2200),
-      setTimeout(() => {
-        setSpecialUltPresentation(prev => prev ? { ...prev, phase: 'name' } : prev);
-        spawnFloatingDamageText(px, py - 90, `SPECIAL ULTIMATE: ${combo.name}`, '#fef3c7', 22, true);
-      }, 4800),
-      setTimeout(() => {
-        resolveSpecialUltimateImpact();
-      }, 6800),
-      setTimeout(() => {
-        setSpecialUltPresentation(null);
-        setIsUltCutsceneActive(false);
-        setTimeDisordered(0);
-        AetheriaAudioEngine.stopSpecialUltimateTheme();
-      }, SPECIAL_ULTIMATE_THEME_DURATION_MS)
-    ];
+    castTimeline.schedule(2200, () => {
+      setSpecialUltPresentation(prev => prev ? { ...prev, dialogueIndex: 1 } : prev);
+    });
+    castTimeline.schedule(4800, () => {
+      setSpecialUltPresentation(prev => prev ? { ...prev, phase: 'name' } : prev);
+      spawnFloatingDamageText(px, py - 90, `SPECIAL ULTIMATE: ${combo.name}`, '#fef3c7', 22, true);
+    });
+    castTimeline.schedule(6800, resolveSpecialUltimateImpact);
+    castTimeline.schedule(SPECIAL_ULTIMATE_THEME_DURATION_MS, () => {
+      setSpecialUltPresentation(null);
+      setIsUltCutsceneActive(false);
+      setTimeDisordered(0);
+      AetheriaAudioEngine.stopSpecialUltimateTheme();
+    });
   };
 
   const resolveBasicAttack = (action: QueuedCombatAction) => {
@@ -2806,9 +2852,8 @@ export default function CombatArena({
         if (activeDominion?.kind === 'veyra-dominion') {
           baseDmg *= activeDominion.normalAttackDamageMultiplier;
         }
-        // Crescent Pike infusion flat damage
         if (activeWeaponEffect?.id === 'crescent-pike' && currentActiveChar.crescentPikeTimer > 0) {
-          baseDmg += currentActiveChar.atk * (activeWeaponEffect.echoDamagePercent || 0);
+          baseDmg *= 1 + (activeWeaponEffect.echoDamagePercent ?? 0);
         }
 
         if (crit) {
@@ -2915,23 +2960,11 @@ export default function CombatArena({
       }
     });
 
-    // Award energy build on every basic attack swing! Fills the gauge nicely
-    setCombatParty(pList => pList.map((c, i) => {
-      if (i === currentPartyIndex) {
-        const resonanceEnergyMult = 1 + (c.energyRecharge || 0);
-        const energyMultiplier = (loopStateRef.current.dungeonMode && loopStateRef.current.dungeonBuffs.includes('Recharge Matrix') ? 1.5 : 1.0) *
-          resonanceEnergyMult *
-          getWeatherEnergyMultiplier(weatherRef.current);
-        const energyGain = (hitSomething ? 2 : 1) * energyMultiplier; // bonus reward for hitting targets
-        return { ...c, ultimateEnergy: Math.min(c.ultimateMaxEnergy, c.ultimateEnergy + energyGain) };
-      }
-      return c;
-    }));
+    grantAttackEnergy(currentActiveChar, hitSomething ? 2 : 1);
   };
 
   const triggerBasicAttack = () => {
-    const { combatParty: currentParty, activePartyIndex: currentPartyIndex } = loopStateRef.current;
-    const currentActiveChar = currentParty[currentPartyIndex] || null;
+    const currentActiveChar = getActionMember();
     if (!currentActiveChar || basicAttackCooldownRef.current > 0) return;
 
     basicAttackCooldownRef.current = 0.18 / getRoleNormalAttackSpeedMultiplier(currentActiveChar.role ?? 'sub-dps');
@@ -2965,17 +2998,18 @@ export default function CombatArena({
     const hasEnemies = enemiesRef.current.length > 0;
     const anyAlive = enemiesRef.current.some(e => e.hp > 0);
     if (!hasEnemies || anyAlive) return;
-    resetCombatPolishState(storyMode || dungeonMode);
+    resetCombatPolishState(combatState.storyMode || combatState.dungeonMode);
 
     waveResolvingRef.current = true;
 
     if (combatState.storyMode) {
       updatePartyEffects(clearPartyEffects(partyEffectsRef.current));
-      const elapsed = getStoryElapsedSeconds(battleStartTimeRef.current);
+      const elapsed = Math.max(1, getStoryElapsedSeconds(battleStartTimeRef.current));
       let stars = 1;
       if (characterDeathsRef.current === 0) stars++;
       if (elapsed < 60) stars++;
 
+      onStoryVictory?.({ stars, duration: elapsed });
       setStoryStarsEarned(stars);
       setStoryElapsedSecs(elapsed);
       setStoryVictory(true);
@@ -2999,65 +3033,38 @@ export default function CombatArena({
     const rewardExp = 30 + waveNumber * 15;
 
     AetheriaAudioEngine.playWaveClear();
-    const boostedRewards = awardCombatRewards(rewardGems, rewardMora, rewardExp);
+    awardCombatRewards(rewardGems, rewardMora, rewardExp);
 
     const witReward = 1 + Math.floor(waveNumber / 3);
-    onAddItems?.('char_xp', witReward);
+    grantBattleWit(witReward);
     spawnFloatingDamageText(playerRef.current.x, playerRef.current.y - 60, `+${witReward} Hero's Wit`, '#a78bfa', 13, true);
 
-    let artifactMessage = '';
     if (combatState.isArtifactGrindMode) {
-      const newArt = generateRandomArtifact(waveNumber);
-      setDroppedArtifacts(prev => [...prev, newArt]);
-      onAwardArtifact?.(newArt);
-      const rarityStr = newArt.rarity === 5 ? 'Gold 5*' : newArt.rarity === 4 ? 'Purple 4*' : 'Blue 3*';
-      setActiveArtifactNotification(`Artifact Dropped: ${newArt.name} (${rarityStr})`);
-      spawnFloatingDamageText(playerRef.current.x, playerRef.current.y - 90, `DROPPED: ${newArt.name}!`, '#fbbf24', 14, true);
-      setTimeout(() => {
-        setActiveArtifactNotification(null);
-      }, 3000);
-      artifactMessage = ` - Artifact Dropped: ${newArt.name}`;
+      grantBattleArtifact(generateRandomArtifact(waveNumber), 'Grind');
     }
 
-    const nextWave = waveNumber + 1;
-    onUpdateWaveRecord?.(
-      combatState.isArtifactGrindMode ? 'artifact-grind' : 'endless-arena',
-      nextWave,
-      combatState.gameScore + 200,
-    );
-
-    setWaveClearMessage(`WAVE ${waveNumber} SECURED! +${boostedRewards.gems} Gems / +${boostedRewards.mora} Mora / +${boostedRewards.exp} XP${artifactMessage}`);
-    setTimeout(() => {
-      setWaveClearMessage(null);
-      triggerSpawnWave(nextWave);
-    }, 2200);
+    const { gems, mora, exp, wit, drops } = waveReceipt.current;
+    setWaveDrops(drops.slice());
+    setWaveClearMessage(`+${gems} Gems · +${mora} Mora · +${exp} XP${wit ? ` · +${wit} Hero's Wit` : ''}`);
   };
 
-  const restoreSiphonedEnergy = (enemy: any) => {
-    const stolenEnergy = Math.max(
-      0,
-      Math.round((enemy.archetypeState?.stolenEnergy ?? 0) * 100) / 100
-    );
-    if (!enemy.archetypeState) return;
-    enemy.archetypeState.stolenEnergy = 0;
-    enemy.archetypeState.beamFrames = 0;
-    enemy.archetypeState.abilityCooldownFrames = SIPHON_DRAIN_INTERVAL_FRAMES;
-    if (stolenEnergy <= 0) {
-      spawnTextRef.current(enemy.x, enemy.y - enemy.radius - 28, 'BEAM BROKEN', '#e9d5ff', 11, true);
-      return;
+  const restoreSiphonedEnergy = (enemy: DamageTarget) => {
+    const beam = enemy.archetypeState;
+    if (!beam) return;
+    const refunds = beam.stolenEnergyByHero;
+    beam.stolenEnergyByHero = undefined;
+    beam.stolenEnergy = 0;
+    beam.beamFrames = 0;
+    beam.abilityCooldownFrames = SIPHON_DRAIN_INTERVAL_FRAMES;
+    let returned = 0;
+    if (refunds) {
+      for (const c of loopStateRef.current.combatParty) {
+        returned += Math.min(c.ultimateMaxEnergy - c.ultimateEnergy, refunds[c.id] ?? 0);
+      }
+      updateEnergy(c => refunds[c.id] ? Math.round((c.ultimateEnergy + refunds[c.id]) * 100) / 100 : c.ultimateEnergy);
     }
-    const { activePartyIndex: currentPartyIndex } = loopStateRef.current;
-    setCombatParty(party => party.map((character, index) => index === currentPartyIndex
-      ? {
-          ...character,
-          ultimateEnergy: Math.min(
-            character.ultimateMaxEnergy,
-            Math.round((character.ultimateEnergy + stolenEnergy) * 100) / 100
-          )
-        }
-      : character
-    ));
-    spawnTextRef.current(enemy.x, enemy.y - enemy.radius - 28, `BEAM BROKEN · +${stolenEnergy} ENERGY`, '#e9d5ff', 11, true);
+    const text = returned > 0 ? `BEAM BROKEN · +${Math.round(returned * 100) / 100} ENERGY` : 'BEAM BROKEN';
+    spawnTextRef.current(enemy.x, enemy.y - enemy.radius - 28, text, '#e9d5ff', 11, true);
   };
 
   const awardRelicCarrierBonus = (enemy: any) => {
@@ -3065,26 +3072,81 @@ export default function CombatArena({
     const eliteMultiplier = enemy.type === 'Elite' ? 1.5 : 1;
     if (reward.kind === 'gems') {
       const amount = Math.round(reward.amount * eliteMultiplier);
-      onEarnRewards(amount, 0, 0);
+      grantBattleCurrency(amount, 0, 0);
       spawnTextRef.current(enemy.x, enemy.y - 38, `RELIC CACHE +${amount} GEMS`, '#67e8f9', 13, true);
       return;
     }
     if (reward.kind === 'mora') {
       const amount = Math.round(reward.amount * eliteMultiplier);
-      onEarnRewards(0, amount, 0);
+      grantBattleCurrency(0, amount, 0);
       spawnTextRef.current(enemy.x, enemy.y - 38, `RELIC CACHE +${amount} MORA`, '#fde68a', 13, true);
       return;
     }
     if (storyMode || !onAwardArtifact) {
       const fallbackGems = Math.round(160 * eliteMultiplier);
-      onEarnRewards(fallbackGems, 0, 0);
+      grantBattleCurrency(fallbackGems, 0, 0);
       spawnTextRef.current(enemy.x, enemy.y - 38, `RELIC CACHE +${fallbackGems} GEMS`, '#67e8f9', 13, true);
       return;
     }
-    const artifact = generateRandomArtifact(Math.max(1, currentWave));
-    onAwardArtifact(artifact);
-    setDroppedArtifacts(previous => [...previous, artifact]);
+    const artifact = generateRandomArtifact(Math.max(1, loopStateRef.current.currentWave));
+    grantBattleArtifact(artifact, 'Relic');
     spawnTextRef.current(enemy.x, enemy.y - 38, `RELIC ARTIFACT · ${artifact.name}`, '#facc15', 13, true);
+  };
+
+  type DamageTarget = {
+    hp: number;
+    type: string;
+    name: string;
+    x: number;
+    y: number;
+    radius: number;
+    archetypeId?: EnemyArchetypeId;
+    archetypeState?: EnemyArchetypeRuntimeState;
+    isSummonedMinion?: boolean;
+  };
+
+  // Damage sources share one settlement, including unattended splash and weather.
+  // A Channeler can revive this object, but that is not another paid spawn.
+  const subtractEnemyHp = (enemy: DamageTarget, damage: number, source: 'party' | 'weather' = 'party') => {
+    if (enemy.hp <= 0 || !(damage > 0)) return;
+    const dealt = Math.min(enemy.hp, damage);
+    enemy.hp -= dealt;
+    if (source === 'party' && enemy.type !== 'Boss' && enemy.archetypeId === 'siphon' && (enemy.archetypeState?.beamFrames ?? 0) > 0) {
+      restoreSiphonedEnergy(enemy);
+    }
+    const { dungeonMode: inDungeon, dungeonBuffs: buffs, activePartyIndex: recipient } = loopStateRef.current;
+    if (source === 'party' && inDungeon && buffs.includes('Vampiric Grace')) {
+      const heal = Math.round(dealt * 0.03 * getWeatherHealingMultiplier(weatherRef.current));
+      if (heal > 0) {
+        updateLiveParty((c, i) => i === recipient && c.currentHp > 0
+          ? { ...c, currentHp: Math.min(c.maxHp, c.currentHp + heal) }
+          : c);
+        spawnTextRef.current(playerRef.current.x + (Math.random() - 0.5) * 20, playerRef.current.y - 30, `+${heal} HP`, '#10b981', 11);
+      }
+    }
+    if (enemy.type === 'Boss') setBossHp(enemy.hp);
+    if (enemy.hp > 0 || settledEnemies.current.has(enemy) || enemy.archetypeState?.escaped) return;
+    settledEnemies.current.add(enemy);
+
+    scoreRef.current += 100;
+    setGameScore(scoreRef.current);
+    if (!loopStateRef.current.isArtifactGrindMode) recordWave(loopStateRef.current.currentWave);
+    onIncrementStat('enemiesDefeated');
+
+    if (!enemy.isSummonedMinion && !dungeonMode && Math.random() < 0.30) {
+      grantBattleWit(1);
+      spawnFloatingDamageText(enemy.x, enemy.y - 20, "+1 Hero's Wit", '#a78bfa', 11, false);
+    }
+    if (enemy.type === 'Boss') {
+      onIncrementStat('bossesBeaten');
+      awardCombatRewards(500, 25000, 150);
+      if (!dungeonMode) grantBattleWit(8);
+      AetheriaAudioEngine.setBossFightActive(false);
+      spawnTextRef.current(enemy.x, enemy.y, `${enemy.name.toUpperCase()} DEFEATED!`, '#f59e0b', 24, true);
+    } else if (!enemy.isSummonedMinion) {
+      if (enemy.archetypeId === 'relic-carrier') awardRelicCarrierBonus(enemy);
+      awardCombatRewards(50, 400, 15);
+    }
   };
 
   const applySkillDamage = (
@@ -3098,7 +3160,7 @@ export default function CombatArena({
   ) => {
     const { combatParty: currentParty, activePartyIndex: currentPartyIndex, shieldWeight: currentShieldWeight } = loopStateRef.current;
     const currentActiveChar = currentParty[currentPartyIndex] || null;
-    if (!currentActiveChar) return;
+    if (!currentActiveChar || enemy.hp <= 0) return;
 
     let finalDmg = baseDmg;
     const source = reactionContext.source;
@@ -3118,7 +3180,7 @@ export default function CombatArena({
       && source !== 'reaction'
       && source !== 'environment';
 
-    if (usesActiveAttackerModifiers) {
+    if (usesActiveAttackerModifiers && type === currentActiveChar.element) {
       finalDmg *= (1 + (currentActiveChar.elementalDamageBonus || 0));
     }
     if ((enemy.veyraVulnerabilityTimer ?? 0) > 0) {
@@ -3190,9 +3252,8 @@ export default function CombatArena({
     }
 
     // Apply 2 Geo resonance (+15% DMG when protected by a shield)
-    const has2Geo = loopStateRef.current.activeResonances.some(r => r.key === 'geo');
-    if (usesActiveAttackerModifiers && has2Geo && currentShieldWeight > 0) {
-      finalDmg *= 1.15;
+    if (usesActiveAttackerModifiers && (currentShieldWeight > 0 || (partyEffectsRef.current.shield?.currentHp ?? 0) > 0)) {
+      finalDmg *= 1 + getPartyResonanceModifiers(loopStateRef.current.activeResonances).shieldedDamagePercent;
     }
 
     let reactionName = '';
@@ -3231,11 +3292,11 @@ export default function CombatArena({
       && (!currentActiveChar.favoniusCooldown || currentActiveChar.favoniusCooldown <= 0)
       && Math.random() < weaponEffect.favoniusChance) {
       currentActiveChar.favoniusCooldown = (weaponEffect.favoniusCooldownSeconds || 0) * 60;
+      grantEnergy(currentActiveChar.id, weaponEffect.favoniusEnergy ?? 0);
       setCombatParty(pList => pList.map((c, i) => {
         if (i === currentPartyIndex) {
           return {
             ...c,
-            ultimateEnergy: Math.min(c.ultimateMaxEnergy, c.ultimateEnergy + (weaponEffect.favoniusEnergy || 0)),
             favoniusCooldown: (weaponEffect.favoniusCooldownSeconds || 0) * 60,
           };
         }
@@ -3244,32 +3305,22 @@ export default function CombatArena({
       spawnTextRef.current(playerRef.current.x, playerRef.current.y - 30, `+${weaponEffect.favoniusEnergy || 0} ENERGY`, '#a855f7', 10);
     }
 
-    // Sacrificial Cooldown Reset
-    if (usesActiveAttackerModifiers && source === 'elemental-skill' && weaponEffect?.sacrificialChance && (!currentActiveChar.sacrificialCooldown || currentActiveChar.sacrificialCooldown <= 0)) {
-      if (Math.random() < weaponEffect.sacrificialChance) {
-        currentActiveChar.sacrificialCooldown = (weaponEffect.sacrificialCooldownSeconds || 0) * 60;
-        setCombatParty(pList => pList.map((c, i) => {
-          if (i === currentPartyIndex) {
-            return { ...c, skillCooldownRemaining: 0, sacrificialCooldown: (weaponEffect.sacrificialCooldownSeconds || 0) * 60 };
-          }
-          return c;
-        }));
-        spawnTextRef.current(playerRef.current.x, playerRef.current.y - 45, '🔄 SACRIFICIAL RESET!', '#38bdf8', 12, true);
-      }
-    }
-    const index = activeDebuffs.indexOf(type);
     const maelisShieldedMastery = partyEffectsRef.current.shield
       && maelis
       && isPortraitTierActive(maelis.portraitLevel ?? 0, 2)
       ? 50
       : 0;
-    const reactionOutcome = reactionEligible
-      ? getReactionDamageOutcome(activeDebuffs, type, finalDmg, (currentActiveChar.elementalMastery || 0) + maelisShieldedMastery)
+    const shatters = reactionEligible && enemy.isFrozen > 0
+      && (type === 'Anemo' || type === 'Geo' || type === 'Pyro' || type === 'Electro');
+    const elementalHit = reactionEligible && !shatters
+      ? resolveElementalHit(activeDebuffs, type, finalDmg, (currentActiveChar.elementalMastery || 0) + maelisShieldedMastery)
       : null;
+    if (elementalHit) enemy.activeElements = elementalHit.nextElements;
+    const reactionOutcome = elementalHit?.outcome;
     let reactionConsumedElement: ElementType | undefined;
     
     // Check Shatter Combo (Frozen State broken by heavy elemental strikes)
-    if (reactionEligible && enemy.isFrozen > 0 && (type === 'Anemo' || type === 'Geo' || type === 'Pyro' || type === 'Electro')) {
+    if (shatters) {
       finalDmg = Math.round(finalDmg * 2.6);
       enemy.isFrozen = 0; // shatter breaks freeze
       reactionName = '🌀❄️ TRIPLE HYPER-BLIZZARD SHATTER! ❄️🌀';
@@ -3287,7 +3338,7 @@ export default function CombatArena({
         if (other.id !== enemy.id && other.hp > 0) {
           const bDist = Math.hypot(other.x - enemy.x, other.y - enemy.y);
           if (bDist < 160) {
-            other.hp = Math.max(0, other.hp - 600);
+            subtractEnemyHp(other, 600);
             registerComboHit(other.x, other.y);
             other.isFrozen = 120; // secondary freeze loop
             spawnTextRef.current(other.x, other.y - 25, `600 ❄️ FREZ!`, '#38bdf8', 11, false);
@@ -3295,33 +3346,27 @@ export default function CombatArena({
         }
       });
     }
-    else if (reactionEligible && activeDebuffs.length > 0 && !activeDebuffs.includes(type)) {
+    else if (reactionOutcome) {
+      finalDmg = reactionOutcome.finalDamage;
       // Hydro + Pyro = Vaporize (2x damage)
-      if ((activeDebuffs.includes('Hydro') && type === 'Pyro') || (activeDebuffs.includes('Pyro') && type === 'Hydro')) {
-        finalDmg = reactionOutcome?.finalDamage ?? Math.round(finalDmg * 2);
+      if (reactionOutcome.reactionId === 'vaporize') {
         reactionName = 'VAPORIZE (2x!)';
         damageColor = '#f97316';
         onIncrementStat('reactions');
-        // Clear elements
-        enemy.activeElements = [];
       }
       // Hydro + Cryo = Frozen (Freeze 3.5s)
-      else if ((activeDebuffs.includes('Hydro') && type === 'Cryo') || (activeDebuffs.includes('Cryo') && type === 'Hydro')) {
+      else if (reactionOutcome.reactionId === 'frozen') {
         const fieldModifiers = getReactionFieldModifiers(partyEffectsRef.current, enemy.x, enemy.y);
         enemy.isFrozen = Math.round(200 * fieldModifiers.crowdControlDurationMultiplier); // freeze timer frames
-        finalDmg = reactionOutcome?.finalDamage ?? Math.round(finalDmg * 1.1);
         reactionName = '🎨 FROZEN! 🎨';
         damageColor = '#38bdf8';
         onIncrementStat('reactions');
-        enemy.activeElements = [];
       }
       // Dendro + Hydro = Bloom Eruption
-      else if ((activeDebuffs.includes('Dendro') && type === 'Hydro') || (activeDebuffs.includes('Hydro') && type === 'Dendro')) {
-        finalDmg = reactionOutcome?.finalDamage ?? Math.round(finalDmg * 1.75);
+      else if (reactionOutcome.reactionId === 'bloom-eruption') {
         reactionName = '🌿 BLOOM ERUPTION! 🌿';
         damageColor = '#22c55e';
         onIncrementStat('reactions');
-        enemy.activeElements = [];
 
         for(let i = 0; i < (isMobile ? 2 : 4); i++) {
           particlesRef.current.push(new CombatParticle(enemy.x, enemy.y, '#22c55e', 4.5));
@@ -3334,7 +3379,7 @@ export default function CombatArena({
             const splDist = Math.hypot(other.x - enemy.x, other.y - enemy.y);
             if (splDist < 120) {
               const splashDmg = Math.max(1, Math.round(finalDmg * 0.35));
-              other.hp = Math.max(0, other.hp - splashDmg);
+              subtractEnemyHp(other, splashDmg);
               registerComboHit(other.x, other.y);
               const isOtherCrit = Math.random() < 0.15;
               spawnTextRef.current(other.x, other.y - 20, `${isOtherCrit ? 'CRIT ' : ''}${splashDmg} 🌿`, '#22c55e', 11, isOtherCrit);
@@ -3343,12 +3388,10 @@ export default function CombatArena({
         });
       }
       // Dendro + Electro = Hyperbloom Quasar
-      else if ((activeDebuffs.includes('Dendro') && type === 'Electro') || (activeDebuffs.includes('Electro') && type === 'Dendro')) {
-        finalDmg = reactionOutcome?.finalDamage ?? Math.round(finalDmg * 2.3);
+      else if (reactionOutcome.reactionId === 'hyperbloom-quasar') {
         reactionName = '⚡ HYPERBLOOM QUASAR ⚡';
         damageColor = '#10b981';
         onIncrementStat('reactions');
-        enemy.activeElements = [];
 
         // Trigger chain sparks to all nearby slimes!
         let sparkTargets = 0;
@@ -3358,7 +3401,7 @@ export default function CombatArena({
             if (chDist < 150) {
               sparkTargets++;
               const shockDmg = Math.round(finalDmg * 0.4);
-              other.hp = Math.max(0, other.hp - shockDmg);
+              subtractEnemyHp(other, shockDmg);
               registerComboHit(other.x, other.y);
               spawnTextRef.current(other.x, other.y - 12, `${shockDmg} ⚡`, '#a855f7', 10, false);
               for(let j = 0; j < (isMobile ? 1 : 3); j++) {
@@ -3369,8 +3412,7 @@ export default function CombatArena({
         });
       }
       // Pyro + Electro = Overloaded (Knockback + Red crit explosion)
-      else if ((activeDebuffs.includes('Pyro') && type === 'Electro') || (activeDebuffs.includes('Electro') && type === 'Pyro')) {
-        finalDmg = reactionOutcome?.finalDamage ?? Math.round(finalDmg * 1.65);
+      else if (reactionOutcome.reactionId === 'overloaded') {
         reactionName = '💥 OVERLOADED 💥';
         damageColor = '#ec4899';
         onIncrementStat('reactions');
@@ -3378,23 +3420,18 @@ export default function CombatArena({
         const pushAngle = Math.atan2(enemy.y - playerRef.current.y, enemy.x - playerRef.current.x);
         enemy.x += Math.cos(pushAngle) * 50;
         enemy.y += Math.sin(pushAngle) * 50;
-        enemy.activeElements = [];
       }
       // Cryo + Pyro = Melt (2x damage)
-      else if ((activeDebuffs.includes('Cryo') && type === 'Pyro') || (activeDebuffs.includes('Pyro') && type === 'Cryo')) {
-        finalDmg = reactionOutcome?.finalDamage ?? Math.round(finalDmg * 2);
+      else if (reactionOutcome.reactionId === 'melt') {
         reactionName = 'MELT (2x!)';
         damageColor = '#f59e0b';
         onIncrementStat('reactions');
-        enemy.activeElements = [];
       }
       // Hydro + Electro = Electro-Charged (Continuous tick shock & chain)
-      else if ((activeDebuffs.includes('Hydro') && type === 'Electro') || (activeDebuffs.includes('Electro') && type === 'Hydro')) {
-        finalDmg = reactionOutcome?.finalDamage ?? Math.round(finalDmg * 1.55);
+      else if (reactionOutcome.reactionId === 'electro-charged') {
         reactionName = '⚡ ELECTRO-CHARGED ⚡';
         damageColor = '#a855f7';
         onIncrementStat('reactions');
-        enemy.activeElements = [];
 
         // Spark chains to nearby targets
         let shockCount = 0;
@@ -3404,7 +3441,7 @@ export default function CombatArena({
             if (dist < 150) {
               shockCount++;
               const chainDmg = Math.max(1, Math.round(finalDmg * 0.28));
-              other.hp = Math.max(0, other.hp - chainDmg);
+              subtractEnemyHp(other, chainDmg);
               registerComboHit(other.x, other.y);
               spawnTextRef.current(other.x, other.y - 12, `${chainDmg} ⚡`, '#a855f7', 10);
               if (!other.activeElements.includes('Electro')) {
@@ -3415,39 +3452,32 @@ export default function CombatArena({
         });
       }
       // Cryo + Electro = Superconduct (DEF Shred applied)
-      else if ((activeDebuffs.includes('Cryo') && type === 'Electro') || (activeDebuffs.includes('Electro') && type === 'Cryo')) {
-        finalDmg = reactionOutcome?.finalDamage ?? Math.round(finalDmg * 1.45);
+      else if (reactionOutcome.reactionId === 'superconduct') {
         reactionName = '⚡ SUPERCONDUCT (DEF SHRED) ⚡';
         damageColor = '#c084fc';
         onIncrementStat('reactions');
-        enemy.activeElements = [];
         enemy.defShredTimer = 300; // 5 seconds at 60 FPS
       }
       // Dendro + Pyro = Burning
-      else if ((activeDebuffs.includes('Dendro') && type === 'Pyro') || (activeDebuffs.includes('Pyro') && type === 'Dendro')) {
+      else if (reactionOutcome.reactionId === 'burning') {
         enemy.burningTicks = 120; // 120 frames tick damage
-        finalDmg = reactionOutcome?.finalDamage ?? Math.round(finalDmg * 1.25);
         enemy.burningTickDamage = Math.max(20, Math.round(finalDmg * 0.08));
         reactionName = '🔥 BURNING 🔥';
         damageColor = '#e11d48';
         onIncrementStat('reactions');
-        enemy.activeElements = [];
       }
       // Geo + any Element = Crystallize drops
-      else if (type === 'Geo') {
+      else if (reactionOutcome.reactionId === 'crystallize') {
         const shardElement = activeDebuffs[0]; // grab the trigger
         shardsRef.current.push(new CrystalShard(enemy.x, enemy.y, shardElement, getElementColorHex(shardElement)));
-        finalDmg = reactionOutcome?.finalDamage ?? Math.round(finalDmg * 1.15);
         reactionName = '💎 CRYSTALLIZE SHARD DROPPED 💎';
         damageColor = '#eab308';
         onIncrementStat('reactions');
-        enemy.activeElements = [];
       }
       // Anemo + any Element = Swirl spreads and consumes elements
-      else if (type === 'Anemo') {
+      else if (reactionOutcome.reactionId === 'swirl-splash') {
         const swirledElement = activeDebuffs[0];
         reactionConsumedElement = swirledElement;
-        finalDmg = reactionOutcome?.finalDamage ?? Math.round(finalDmg * 1.25);
         reactionName = '🌀 SWIRL SPLASH! 🌀';
         damageColor = '#34d399';
         onIncrementStat('reactions');
@@ -3465,11 +3495,7 @@ export default function CombatArena({
           }
         });
 
-        enemy.activeElements = []; // consume swirled element
       }
-    } else if (reactionEligible && !activeDebuffs.includes(type)) {
-      // Only skills and ultimates apply element statuses — basic attacks do not stack new debuffs
-      enemy.activeElements.push(type);
     }
 
     if (reactionName) {
@@ -3480,11 +3506,15 @@ export default function CombatArena({
       );
       const fieldModifiers = getReactionFieldModifiers(partyEffectsRef.current, enemy.x, enemy.y);
       finalDmg *= fieldModifiers.reactionMultiplier;
+      if (enemy.statusEffects?.some((status: CombatStatusEffect) =>
+        status.type === 'root' && status.sourceCharacterId === 'verdant' && status.remainingDuration > 0
+      )) finalDmg *= 1.10;
       if (portraitCombatRef.current.maelisReactionBuffDuration > 0) finalDmg *= 1.18;
 
-      if (currentActiveChar.id === 'kaelen') {
+      const kaelen = currentParty.find(c => c.id === 'kaelen' && c.currentHp > 0);
+      if (kaelen && isPortraitTierActive(kaelen.portraitLevel ?? 0, 6)) {
         dispatchPortraitEvent({
-          kind: 'kaelen-reaction', characterId: 'kaelen', portraitLevel: currentActiveChar.portraitLevel ?? 0,
+          kind: 'kaelen-reaction', characterId: 'kaelen', portraitLevel: kaelen.portraitLevel ?? 0,
           targetId: String(enemy.id)
         }, enemy);
       }
@@ -3536,10 +3566,6 @@ export default function CombatArena({
 
     finalDmg *= getSpecialUltimateDamageMultiplier(specialUltimateEffectsRef.current, String(enemy.id));
 
-    if (enemy.type !== 'Boss' && enemy.archetypeId === 'siphon' && (enemy.archetypeState?.beamFrames ?? 0) > 0 && finalDmg > 0) {
-      restoreSiphonedEnergy(enemy);
-    }
-
     const wasShielded = enemy.type !== 'Boss'
       && enemy.archetypeId === 'bulwark'
       && (enemy.archetypeState?.shieldHp ?? 0) > 0;
@@ -3582,7 +3608,7 @@ export default function CombatArena({
     // Visual feedback reads the result after combat math has finished; it never changes damage.
     finalDmg = Math.round(Math.min(finalDmg, maxFinalDamage ?? Number.POSITIVE_INFINITY));
     const enemyWasAlive = enemy.hp > 0;
-    enemy.hp = Math.max(0, enemy.hp - finalDmg);
+    subtractEnemyHp(enemy, finalDmg);
     const premiumHitIndex = damageHitIndexRef.current++;
     const damageMotion = getDamageNumberMotion({
       attackDirectionX: playerRef.current.lastDirX,
@@ -3680,20 +3706,6 @@ export default function CombatArena({
       }
     }
     
-    // Apply Vampiric Grace dungeon healing buff (3% of damage)
-    if (usesActiveAttackerModifiers && loopStateRef.current.dungeonMode && loopStateRef.current.dungeonBuffs.includes('Vampiric Grace')) {
-      const healAmount = Math.round(finalDmg * 0.03 * getWeatherHealingMultiplier(weatherRef.current));
-      if (healAmount > 0) {
-        const { activePartyIndex: currentPartyIndex } = loopStateRef.current;
-        setCombatParty(pList => pList.map((c, i) => {
-          if (i === currentPartyIndex) {
-            return { ...c, currentHp: Math.min(c.maxHp, c.currentHp + healAmount) };
-          }
-          return c;
-        }));
-        spawnTextRef.current(playerRef.current.x + (Math.random() - 0.5) * 20, playerRef.current.y - 30, `+${healAmount} HP`, '#10b981', 11);
-      }
-    }
 
     let dmgText = `${isCrit ? 'CRIT ' : ''}${finalDmg}`;
     let textFontSize = 14;
@@ -3739,42 +3751,14 @@ export default function CombatArena({
       );
     }
 
-    // Death hook checking
-    if (enemyWasAlive && enemy.hp <= 0) {
-      setGameScore(s => s + 100);
-      onIncrementStat('enemiesDefeated');
-
-      // Hero's Wit drop on enemy kill (30% chance per enemy, 1 book)
-      if (!enemy.isSummonedMinion && !dungeonMode && Math.random() < 0.30) {
-        onAddItems?.('char_xp', 1);
-        spawnFloatingDamageText(enemy.x, enemy.y - 20, `📖 +1 Hero's Wit`, '#a78bfa', 11, false);
-      }
-
-      // Check if boss beaten
-      if (enemy.type === 'Boss') {
-        onIncrementStat('bossesBeaten');
-        awardCombatRewards(500, 25000, 150); // Massive boss payout!
-        // Hero's Wit bonus on boss kill
-        if (!dungeonMode) onAddItems?.('char_xp', 8);
-        setBossHp(0);
-        AetheriaAudioEngine.setBossFightActive(false);
-        spawnTextRef.current(enemy.x, enemy.y, `🏆 ${enemy.name.toUpperCase()} DEFEATED! 🏆`, '#f59e0b', 24, true);
-      } else {
-        if (enemy.archetypeId === 'relic-carrier' && !enemy.archetypeState?.escaped) {
-          awardRelicCarrierBonus(enemy);
-        }
-        if (!enemy.isSummonedMinion) {
-          awardCombatRewards(50, 400, 15); // Standard mob payout
-        }
-      }
-
-    }
   };
 
-  // Main Loop logic animation
-  useEffect(() => {
-    let animationId: number;
-    let lastFrameTime = performance.now();
+  // Keep the cast snapshot, but resolve delayed hits and waves with live mode/reward handlers.
+  const deferredCombatRef = useRef({ applySkillDamage, applyKitStatusEffect, dispatchPortraitEvent, triggerSpawnWave });
+  // Keep a single frame clock, but run the latest committed combat logic and callbacks.
+  const combatFrameRef = useRef<(now: number, delta: number) => void>(() => {});
+  useLayoutEffect(() => {
+    deferredCombatRef.current = { applySkillDamage, applyKitStatusEffect, dispatchPortraitEvent, triggerSpawnWave };
     const ctx = canvasRef.current?.getContext('2d');
     const genericTelegraphShape: CombatTelegraphGeometry = { x: 0, y: 0, radius: 60 };
     const stalkerTelegraphShape: CombatTelegraphGeometry = { x: 0, y: 0, radius: 105 };
@@ -3866,7 +3850,7 @@ export default function CombatArena({
       });
     };
 
-    const updateGameLoop = () => {
+    combatFrameRef.current = (now, delta) => {
       const {
         combatParty: currentParty,
         activePartyIndex: currentPartyIndex,
@@ -3880,59 +3864,20 @@ export default function CombatArena({
         isGameOver: currentIsGameOver,
         battleStarted: currentBattleStarted,
         countdownValue: currentCountdownValue,
-        fpsLimit: currentFpsLimit,
         isUltCutsceneActive: currentIsUltCutsceneActive
       } = loopStateRef.current;
 
       const currentActiveChar = currentParty[currentPartyIndex] || null;
-      if (!ctx || !canvasRef.current || !currentActiveChar) {
-        animationId = requestAnimationFrame(updateGameLoop);
-        return;
-      }
+      if (!ctx || !canvasRef.current || !currentActiveChar) return;
 
-      const now = performance.now();
-      const delta = now - lastFrameTime;
-      const targetDelta = 1000 / 60; // 16.666ms
-
-      if (currentFpsLimit === '60') {
-        if (delta < targetDelta) {
-          animationId = requestAnimationFrame(updateGameLoop);
-          return;
-        }
-        // Adjust lastFrameTime to stay in sync
-        lastFrameTime = now - (delta % targetDelta);
-      } else {
-        lastFrameTime = now;
-      }
-
-      if (!currentBattleStarted || currentIsPaused || currentIsGameOver || currentCountdownValue !== null || currentIsUltCutsceneActive) {
-        // Redraw current frozen state but add a beautiful overlay
-        ctx.save();
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.05)'; // Very faint fade transition look
-        ctx.fillRect(0, 0, currentDimensions.width, currentDimensions.height);
-        
-        if (currentCountdownValue === null) {
-          ctx.fillStyle = '#6366f1';
-          ctx.font = 'bold 20px "Space Grotesk", sans-serif';
-          ctx.textAlign = 'center';
-          if (currentIsGameOver) {
-            ctx.fillText('🎮 GAME OVER 🎮', currentDimensions.width / 2, currentDimensions.height / 2);
-          } else if (currentIsPaused) {
-            ctx.fillText('⏸️ GAME PAUSED ⏸️', currentDimensions.width / 2, currentDimensions.height / 2);
-          } else {
-            ctx.fillText('⚔️ PREPARING COMBAT ⚔️', currentDimensions.width / 2, currentDimensions.height / 2);
-          }
-        }
-        ctx.restore();
-
-        animationId = requestAnimationFrame(updateGameLoop);
-        return;
-      }
+      // Retain the last real frame. Overlays handle countdown and pause without a full-screen redraw.
+      if (!currentBattleStarted || currentIsPaused || currentIsGameOver || currentCountdownValue !== null
+        || currentIsUltCutsceneActive || loopStateRef.current.storyVictory || loopStateRef.current.dungeonVictory
+        || loopStateRef.current.waveClearMessage) return;
 
       if (hitStopRemainingMsRef.current > 0) {
         if (!hitStopRenderPendingRef.current) {
           hitStopRemainingMsRef.current = Math.max(0, hitStopRemainingMsRef.current - delta);
-          animationId = requestAnimationFrame(updateGameLoop);
           return;
         }
         hitStopRenderPendingRef.current = false;
@@ -3940,6 +3885,7 @@ export default function CombatArena({
 
       const elapsedFrames = getElapsedCombatFrames(delta, combatSpeed);
       const frameSeconds = elapsedFrames / 60;
+      const combatDeltaMs = frameSeconds * 1000;
 
       if (visualRecoilRef.current.remainingMs > 0) {
         const previousRemaining = visualRecoilRef.current.remainingMs;
@@ -3954,13 +3900,13 @@ export default function CombatArena({
       if (attackAnticipationRef.current) {
         attackAnticipationRef.current.remainingMs = Math.max(
           0,
-          attackAnticipationRef.current.remainingMs - delta * combatSpeed,
+          attackAnticipationRef.current.remainingMs - combatDeltaMs,
         );
       }
       if (skillAnticipationRef.current) {
         skillAnticipationRef.current.remainingMs = Math.max(
           0,
-          skillAnticipationRef.current.remainingMs - delta * combatSpeed,
+          skillAnticipationRef.current.remainingMs - combatDeltaMs,
         );
       }
 
@@ -3969,7 +3915,7 @@ export default function CombatArena({
 
       const actionTick = tickCombatActionQueue(
         combatActionQueueRef.current,
-        delta * combatSpeed,
+        combatDeltaMs,
         false,
       );
       combatActionQueueRef.current = actionTick.queue;
@@ -3980,7 +3926,6 @@ export default function CombatArena({
 
       if (enemiesRef.current.length > 0 && enemiesRef.current.every(e => e.hp <= 0)) {
         resolveAllEnemiesDefeated();
-        animationId = requestAnimationFrame(updateGameLoop);
         return;
       }
 
@@ -3990,11 +3935,9 @@ export default function CombatArena({
           resetComboState();
         }
       }
-      if (perfectDodgeWindowRef.current > 0) {
-        perfectDodgeWindowRef.current = Math.max(0, perfectDodgeWindowRef.current - elapsedFrames);
-      }
+      const dodge = advanceDodgeWindow(perfectDodgeWindowRef.current, elapsedFrames);
       if (perfectDodgeCooldownRef.current > 0) {
-        perfectDodgeCooldownRef.current = Math.max(0, perfectDodgeCooldownRef.current - elapsedFrames);
+        perfectDodgeCooldownRef.current = remainingCombatTime(perfectDodgeCooldownRef.current - elapsedFrames);
       }
 
       // Keep bossHp and bossMaxHp in sync with the boss in enemiesRef.current
@@ -4002,13 +3945,11 @@ export default function CombatArena({
       if (currentBoss) {
         setBossHp(prev => (prev !== currentBoss.hp ? currentBoss.hp : prev));
         setBossMaxHp(prev => (prev !== currentBoss.maxHp ? currentBoss.maxHp : prev));
-        const phaseEvents = getBossPhaseEvents(currentBoss.hp / currentBoss.maxHp, bossPhaseMilestonesRef.current);
-        phaseEvents.forEach(event => {
+        const event = getBossMilestone(currentBoss.hp / currentBoss.maxHp, bossPhaseMilestonesRef.current);
+        if (event) {
           spawnTextRef.current(currentBoss.x, currentBoss.y - currentBoss.radius - 72, event.label, event.color, event.key === '75' ? 14 : 18, true);
-          if (screenShakeEnabled && event.shake > 0) {
-            shakeRef.current.intensity = event.shake;
-          }
-        });
+          if (screenShakeEnabled) shakeRef.current.intensity = event.shake;
+        }
       } else {
         setBossHp(prev => (prev !== null ? null : prev));
       }
@@ -4049,7 +3990,7 @@ export default function CombatArena({
           }
         } else {
           const warning = lightningWarningRef.current;
-          warning.timer -= elapsedFrames;
+          warning.timer = remainingCombatTime(warning.timer - elapsedFrames);
           
           if (warning.timer <= 0) {
             // Set lightning strike visual bolt duration (e.g. 6 frames)
@@ -4060,8 +4001,7 @@ export default function CombatArena({
             }
             
             const playerDist = Math.hypot(playerRef.current.x - warning.x, playerRef.current.y - warning.y);
-            if (playerDist < 45 + playerRef.current.radius) {
-              handlePlayerHit(null, 450);
+            if (playerDist < 45 + playerRef.current.radius && handlePlayerHit(null, 450) !== 'dodged') {
               spawnTextRef.current(playerRef.current.x, playerRef.current.y, '⚡ LIGHTNING! -450', '#a855f7', 12, true);
             }
             
@@ -4069,11 +4009,8 @@ export default function CombatArena({
               if (enemy.hp > 0) {
                 const enemyDist = Math.hypot(enemy.x - warning.x, enemy.y - warning.y);
                 if (enemyDist < 45 + enemy.radius) {
-                  enemy.hp = Math.max(0, enemy.hp - 1200);
+                  subtractEnemyHp(enemy, 1200, 'weather');
                   spawnTextRef.current(enemy.x, enemy.y - 10, '1200 ⚡', '#a855f7', 12, true);
-                  if (enemy.type === 'Boss') {
-                    setBossHp(prev => (prev !== null ? Math.max(0, prev - 1200) : null));
-                  }
                 }
               }
             });
@@ -4122,25 +4059,36 @@ export default function CombatArena({
 
       // Decrement dodge and parry cooldowns (scaled by combatSpeed)
       if (dodgeCdRef.current > 0) {
-        dodgeCdRef.current = Math.max(0, dodgeCdRef.current - frameSeconds);
+        dodgeCdRef.current = remainingCombatTime(dodgeCdRef.current - frameSeconds);
         setDodgeCd(dodgeCdRef.current);
       }
       if (parryCdRef.current > 0) {
-        parryCdRef.current = Math.max(0, parryCdRef.current - frameSeconds);
+        parryCdRef.current = remainingCombatTime(parryCdRef.current - frameSeconds);
         setParryCd(parryCdRef.current);
       }
+      if (parryTapTimeRef.current > 0) {
+        parryTapTimeRef.current = remainingCombatTime(parryTapTimeRef.current - frameSeconds);
+        if (!parryHeldRef.current && !parryTapTimeRef.current) releaseParry();
+      }
       if (basicAttackCooldownRef.current > 0) {
-        basicAttackCooldownRef.current = Math.max(0, basicAttackCooldownRef.current - frameSeconds);
+        basicAttackCooldownRef.current = remainingCombatTime(basicAttackCooldownRef.current - frameSeconds);
       }
 
       portraitCombatRef.current = tickPortraitCombatState(portraitCombatRef.current, frameSeconds);
       const specialUltimateTick = tickSpecialUltimateEffects(specialUltimateEffectsRef.current, frameSeconds);
       specialUltimateEffectsRef.current = specialUltimateTick.state;
-      specialUltimateDamageEventsRef.current.push(...specialUltimateTick.events);
+      // Timed pulses are due now. Hit-triggered echoes stay queued for the next frame.
+      specialUltimateEventsToResolve.push(...specialUltimateTick.events);
 
+      let impactCenters: Map<string, { x: number; y: number; radius: number }> | undefined;
+      let stormRoots: Map<string, number> | undefined;
       specialUltimateEventsToResolve.forEach(event => {
+        if (event.kind === 'root') {
+          (stormRoots ??= new Map()).set(event.targetId, event.duration);
+          return;
+        }
         if (event.kind === 'pull') {
-          const center = enemiesRef.current.find(enemy => String(enemy.id) === event.centerTargetId && enemy.hp > 0);
+          const center = impactCenters?.get(event.centerTargetId);
           if (!center) return;
           enemiesRef.current.forEach(enemy => {
             if (enemy.hp <= 0 || enemy.type === 'Boss' || String(enemy.id) === event.centerTargetId) return;
@@ -4157,27 +4105,8 @@ export default function CombatArena({
 
         const target = enemiesRef.current.find(enemy => String(enemy.id) === event.targetId && enemy.hp > 0);
         if (!target) return;
-        if (event.kind === 'root') {
-          const rootStatus: CombatStatusEffect = {
-            id: 'special-ultimate:living-storm-root',
-            type: 'root',
-            sourceCharacterId: 'special-ultimate',
-            sourceAbility: 'worldstorm-genesis',
-            duration: event.duration,
-            remainingDuration: event.duration,
-            strength: 1,
-            stackBehavior: 'refresh',
-            visualKind: 'rooted',
-          };
-          target.statusEffects = applyCombatStatus(
-            target.statusEffects ?? [],
-            rootStatus,
-            getEnemyTargetClass(target),
-          ).statuses;
-          spawnTextRef.current(target.x, target.y - target.radius - 42, 'ROOTED', '#86efac', 11, true);
-          return;
-        }
-
+        // A lethal burst still pulls from its impact point. Skipped hits have no center.
+        (impactCenters ??= new Map()).set(event.targetId, { x: target.x, y: target.y, radius: target.radius });
         applySkillDamage(
           target,
           event.damage,
@@ -4192,15 +4121,17 @@ export default function CombatArena({
       const partyEffectTick = tickPartyEffects(
         partyEffectsRef.current,
         frameSeconds,
-        { [currentActiveChar.id]: { x: playerRef.current.x, y: playerRef.current.y } }
+        { [currentActiveChar.id]: playerRef.current, ignis: playerRef.current }
       );
       partyEffectsRef.current = partyEffectTick.state;
+      if (partyEffectTick.healingTicks > 0) healFromSkill(0.02, partyEffectTick.healingTicks);
       partyEffectTick.events.forEach(event => {
         const sourceElement = currentParty.find(character => character.id === event.sourceCharacterId)?.element ?? 'Electro';
         enemiesRef.current.forEach(enemy => {
           if (enemy.hp <= 0 || Math.hypot(enemy.x - event.position.x, enemy.y - event.position.y) > event.radius + enemy.radius) return;
           applySkillDamage(enemy, event.damage, sourceElement, event.reactionContext, false, false);
-          const fieldLabel = event.sourceCharacterId === 'lyra' ? 'FROST LOTUS'
+          const fieldLabel = event.sourceCharacterId === 'ignis' ? 'MAGMA PULSE'
+          : event.sourceCharacterId === 'lyra' ? 'FROST LOTUS'
             : event.sourceCharacterId === 'goliath' ? 'MONOLITH PULSE'
               : event.sourceCharacterId === 'raijin' ? 'RAIJU LIGHTNING'
                 : event.sourceCharacterId === 'zephyr' ? 'GALE TYPHOON'
@@ -4209,9 +4140,9 @@ export default function CombatArena({
           spawnTextRef.current(enemy.x, enemy.y - enemy.radius - 30, fieldLabel, getElementColorHex(sourceElement), 9, false);
         });
         if (event.sourceCharacterId === 'goliath') {
-          setShieldActive('Geo');
-          setShieldWeight(previous => previous + 300);
-          spawnTextRef.current(playerRef.current.x, playerRef.current.y - 48, 'AEGIS +300', '#fbbf24', 10, true);
+          const addedHp = newShieldHp(300);
+          replacePersonalShield('Geo', loopStateRef.current.shieldWeight + addedHp);
+          spawnTextRef.current(playerRef.current.x, playerRef.current.y - 48, `AEGIS +${addedHp}`, '#fbbf24', 10, true);
         }
       });
 
@@ -4346,7 +4277,9 @@ export default function CombatArena({
         const mag = Math.hypot(dx, dy);
         const has2Anemo = loopStateRef.current.activeResonances.some(r => r.key === 'anemo');
         const resonanceSpeedMultiplier = has2Anemo ? 1.15 : 1.0;
-        let finalPlayerSpeed = (currentIsDashing ? 8.2 : runningSpeed) * getWeatherMoveSpeedMultiplier(activeWeather);
+        const glideFraction = elapsedFrames > 0 ? dodge.glideFrames / elapsedFrames : 0;
+        let finalPlayerSpeed = (runningSpeed + (8.2 - runningSpeed) * glideFraction)
+          * getWeatherMoveSpeedMultiplier(activeWeather);
         
         const standsOnIcePatch = bossProjectilesRef.current.some(
           proj => proj.type === 'ice_patch' && Math.hypot(playerRef.current.x - proj.x, playerRef.current.y - proj.y) < proj.radius
@@ -4392,8 +4325,13 @@ export default function CombatArena({
 
       // --- UPDATE & DRAW BOSS PROJECTILES/HAZARDS ---
       const activeProjectiles: any[] = [];
+      const projectileOwner = (ownerId?: string) => ownerId == null
+        ? null
+        : enemiesRef.current.find(enemy => enemy.id === ownerId) ?? null;
       bossProjectilesRef.current.forEach(proj => {
+        const previousTimer = proj.timer;
         proj.timer -= elapsedFrames;
+        proj.timer = remainingCombatTime(proj.timer);
 
         if (proj.vx !== undefined && proj.vy !== undefined) {
           proj.x += proj.vx * speedModifier * elapsedFrames;
@@ -4407,7 +4345,7 @@ export default function CombatArena({
 
         if (proj.type === 'fireball' || proj.type === 'ice_shard' || proj.type === 'lightning_orb') {
           if (distToPlayer < playerRef.current.radius + proj.radius) {
-            handlePlayerHit(null, proj.damage);
+            handlePlayerHit(projectileOwner(proj.ownerId), proj.damage);
             isExpired = true;
 
             // Spawn hit particles
@@ -4427,8 +4365,9 @@ export default function CombatArena({
         ) {
           // Continuous damage check
           if (distToPlayer < proj.radius) {
-            if (Math.floor(proj.timer) % 25 === 0) {
-              handlePlayerHit(null, proj.damage);
+            const hits = countCombatTicks(previousTimer, proj.timer, 25);
+            for (let tick = 0; tick < hits; tick++) {
+              handlePlayerHit(projectileOwner(proj.ownerId), proj.damage);
             }
           }
         }
@@ -4444,11 +4383,8 @@ export default function CombatArena({
             const insideOuter = distToPlayer < proj.radius;
             const outsideInner = proj.innerRadius === undefined || distToPlayer > proj.innerRadius;
             if (insideOuter && outsideInner) {
-              const sourceEnemy = proj.ownerId
-                ? enemiesRef.current.find(enemy => enemy.id === proj.ownerId)
-                : null;
-              handlePlayerHit(sourceEnemy ?? null, proj.damage);
-              if (proj.type === 'meteor_warning' || proj.knockback) {
+              const dodged = handlePlayerHit(projectileOwner(proj.ownerId), proj.damage) === 'dodged';
+              if (!dodged && (proj.type === 'meteor_warning' || proj.knockback)) {
                 // Knockback player away from center of explosion
                 const angle = Math.atan2(playerRef.current.y - proj.y, playerRef.current.x - proj.x);
                 const knockback = proj.knockback ?? 75;
@@ -4460,11 +4396,8 @@ export default function CombatArena({
               enemiesRef.current.forEach(enemy => {
                 if (enemy.hp <= 0) return;
                 if (Math.hypot(enemy.x - proj.x, enemy.y - proj.y) < proj.radius + enemy.radius) {
-                  enemy.hp = Math.max(0, enemy.hp - 600);
+                  subtractEnemyHp(enemy, 600, 'weather');
                   spawnTextRef.current(enemy.x, enemy.y - 12, '600 METEOR', '#fb923c', 11, true);
-                  if (enemy.type === 'Boss') {
-                    setBossHp(prev => (prev !== null ? Math.max(0, prev - 600) : null));
-                  }
                 }
               });
             }
@@ -4589,22 +4522,16 @@ export default function CombatArena({
         // Check magnet collision with player
         const collDist = Math.hypot(playerRef.current.x - shard.x, playerRef.current.y - shard.y);
         if (collDist < playerRef.current.radius + shard.radius) {
-          // Grant custom bubble shield relative to element
-          setShieldActive(shard.element);
-          
           // Apply Bulwark Guard rogue-like buff (+40% shield strength) & Geo element resonance (+15%)
-          const has2Geo = loopStateRef.current.activeResonances.some(r => r.key === 'geo');
-          const geoMult = has2Geo ? 1.15 : 1.0;
           const portraitShieldMultiplier = currentActiveChar.id === 'goliath'
             && isPortraitTierActive(currentActiveChar.portraitLevel ?? 0, 2)
             ? 1.2
             : 1;
-          const baseShield = Math.round(
+          const baseShield = newShieldHp(
             (loopStateRef.current.dungeonMode && loopStateRef.current.dungeonBuffs.includes('Bulwark Guard') ? 840 : 600)
-            * geoMult
             * portraitShieldMultiplier
           );
-          setShieldWeight(baseShield); // Shield HP buffer
+          replacePersonalShield(shard.element, baseShield);
           
           spawnFloatingDamageText(
             playerRef.current.x,
@@ -4643,6 +4570,26 @@ export default function CombatArena({
         });
         if (enemy.hp <= 0) return;
 
+        // This pulse starts now, after the elapsed interval was charged to existing statuses.
+        const rootDuration = stormRoots?.get(String(enemy.id));
+        if (rootDuration) {
+          const rootStatus: CombatStatusEffect = {
+            id: 'special-ultimate:living-storm-root',
+            type: 'root',
+            sourceCharacterId: 'special-ultimate',
+            sourceAbility: 'worldstorm-genesis',
+            duration: rootDuration,
+            remainingDuration: rootDuration,
+            strength: 1,
+            stackBehavior: 'refresh',
+            visualKind: 'rooted',
+          };
+          enemy.statusEffects = applyCombatStatus(enemy.statusEffects, rootStatus, getEnemyTargetClass(enemy)).statuses;
+          spawnTextRef.current(enemy.x, enemy.y - enemy.radius - 42, 'ROOTED', '#86efac', 11, true);
+        }
+
+        // Freeze pauses the attack clocks too; projectiles already in flight tick independently.
+        const frozen = enemy.isFrozen > 0;
         const targetStunned = isTargetStunned(enemy.statusEffects);
         const targetRooted = isTargetRooted(enemy.statusEffects);
         const statusMovementMultiplier = getStatusMovementMultiplier(enemy.statusEffects);
@@ -4663,13 +4610,13 @@ export default function CombatArena({
         let stalkerStrikeImpact = false;
         const distanceToPlayer = Math.hypot(playerRef.current.x - enemy.x, playerRef.current.y - enemy.y);
         const archetypeId = enemy.type !== 'Boss' ? enemy.archetypeId as EnemyArchetypeId | undefined : undefined;
-        const archetypeState = archetypeId ? enemy.archetypeState : null;
+        const archetypeState: EnemyArchetypeRuntimeState | undefined = archetypeId ? enemy.archetypeState : undefined;
 
         if (enemy.archetypeBuffFrames > 0) {
           enemy.archetypeBuffFrames = Math.max(0, enemy.archetypeBuffFrames - elapsedFrames);
         }
 
-        if (archetypeId && archetypeState) {
+        if (!frozen && archetypeId && archetypeState) {
           archetypeMoveDirection = getArchetypeMoveDirection(archetypeId, distanceToPlayer);
           if (!targetStunned && archetypeState.abilityCooldownFrames > 0) {
             archetypeState.abilityCooldownFrames = Math.max(
@@ -4736,18 +4683,17 @@ export default function CombatArena({
                 );
                 archetypeState.beamFrames = drainTimer.remainingFrames;
                 if (drainTimer.shouldDrain) {
-                  const { combatParty: currentParty, activePartyIndex: currentPartyIndex } = loopStateRef.current;
-                  const activeCharacter = currentParty[currentPartyIndex];
+                  const activeCharacter = loopStateRef.current.activeChar;
                   if (activeCharacter) {
                     const transfer = getSiphonEnergyTransfer(activeCharacter.ultimateEnergy);
                     if (transfer.stolenEnergy > 0) {
                       archetypeState.stolenEnergy = Math.round(
                         ((archetypeState.stolenEnergy ?? 0) + transfer.stolenEnergy) * 100
                       ) / 100;
-                      setCombatParty(party => party.map((character, index) => index === currentPartyIndex
-                        ? { ...character, ultimateEnergy: transfer.remainingEnergy }
-                        : character
-                      ));
+                      const debits = archetypeState.stolenEnergyByHero ??= {};
+                      const previousDebit = debits[activeCharacter.id] ?? 0;
+                      debits[activeCharacter.id] = Math.round((previousDebit + transfer.stolenEnergy) * 100) / 100;
+                      updateEnergy(c => c.id === activeCharacter.id ? transfer.remainingEnergy : c.ultimateEnergy);
                       spawnTextRef.current(
                         playerRef.current.x,
                         playerRef.current.y - 42,
@@ -4762,6 +4708,7 @@ export default function CombatArena({
             } else if (!targetStunned && archetypeState.abilityCooldownFrames <= 0 && distanceToPlayer <= 340) {
               archetypeState.beamFrames = SIPHON_DRAIN_INTERVAL_FRAMES;
               archetypeState.stolenEnergy = 0;
+              archetypeState.stolenEnergyByHero = undefined;
               archetypeState.abilityCooldownFrames = SIPHON_DRAIN_INTERVAL_FRAMES;
               spawnTextRef.current(enemy.x, enemy.y - enemy.radius - 30, 'ULTIMATE SIPHON', '#d8b4fe', 12, true);
             }
@@ -4862,30 +4809,8 @@ export default function CombatArena({
         if (enemy.hp <= 0) return;
 
         // --- REAL BOSS MECHANICS AI STEP ---
-        if (enemy.type === 'Boss') {
-          // Detect phase transitions
-          const hpPct = enemy.hp / enemy.maxHp;
-          let newPhase = 1;
-          if (hpPct <= 0.25) {
-            newPhase = 3;
-          } else if (hpPct <= 0.50) {
-            newPhase = 2;
-          }
-
-          if (enemy.phase !== newPhase) {
-            enemy.phase = newPhase;
-            spawnTextRef.current(
-              enemy.x,
-              enemy.y - enemy.radius - 40,
-              `⚠️ ${enemy.name.toUpperCase()} ENTERED PHASE ${newPhase}! ⚠️`,
-              '#ef4444',
-              16,
-              true
-            );
-            if (screenShakeEnabled) {
-              shakeRef.current.intensity = 15;
-            }
-          }
+        if (!frozen && enemy.type === 'Boss') {
+          enemy.phase = getBossPhase(enemy.hp / enemy.maxHp);
 
           // Attack logic
           if (enemy.attackCooldown === undefined) {
@@ -4925,6 +4850,7 @@ export default function CombatArena({
               bossProjectilesRef.current.push({
                 id: 'fireball_' + Date.now(),
                 type: 'fireball',
+                ownerId: enemy.id,
                 x: enemy.x,
                 y: enemy.y,
                 vx: Math.cos(angle) * speed,
@@ -4950,6 +4876,7 @@ export default function CombatArena({
                   bossProjectilesRef.current.push({
                     id: 'fire_patch_' + Date.now() + '_' + k,
                     type: 'fire_patch',
+                    ownerId: enemy.id,
                     x: px,
                     y: py,
                     radius: 45,
@@ -4972,6 +4899,7 @@ export default function CombatArena({
                 bossProjectilesRef.current.push({
                   id: 'meteor_' + Date.now(),
                   type: 'meteor_warning',
+                  ownerId: enemy.id,
                   x: targetX,
                   y: targetY,
                   radius: 70,
@@ -4996,6 +4924,7 @@ export default function CombatArena({
                 bossProjectilesRef.current.push({
                   id: 'ice_shard_' + Date.now() + '_' + idx,
                   type: 'ice_shard',
+                  ownerId: enemy.id,
                   x: enemy.x,
                   y: enemy.y,
                   vx: Math.cos(ang) * speed,
@@ -5022,6 +4951,7 @@ export default function CombatArena({
                   bossProjectilesRef.current.push({
                     id: 'ice_patch_' + Date.now() + '_' + k,
                     type: 'ice_patch',
+                    ownerId: enemy.id,
                     x: px,
                     y: py,
                     radius: 50,
@@ -5039,9 +4969,12 @@ export default function CombatArena({
             if (enemy.phase === 3) {
               const playerDist = Math.hypot(targetX - enemy.x, targetY - enemy.y);
               if (playerDist < 250) {
-                if (Math.random() < 0.05) {
-                  handlePlayerHit(null, 100);
-                  spawnTextRef.current(targetX, targetY - 20, '❄️ FROZEN FIELD -100', '#0284c7', 10);
+                const exposure = advanceFieldExposure(enemy.frozenFieldRemainder ?? 0, elapsedFrames);
+                enemy.frozenFieldRemainder = exposure.remainder;
+                for (let check = 0; check < exposure.checks; check++) {
+                  if (Math.random() < 0.05 && handlePlayerHit(enemy, 100) !== 'dodged') {
+                    spawnTextRef.current(targetX, targetY - 20, '❄️ FROZEN FIELD -100', '#0284c7', 10);
+                  }
                 }
               }
 
@@ -5065,6 +4998,7 @@ export default function CombatArena({
               bossProjectilesRef.current.push({
                 id: 'lightning_' + Date.now(),
                 type: 'lightning_strike_warning',
+                ownerId: enemy.id,
                 x: targetX,
                 y: targetY,
                 radius: 40,
@@ -5092,6 +5026,7 @@ export default function CombatArena({
                   bossProjectilesRef.current.push({
                     id: 'lightning_wall_' + Date.now() + '_' + idx,
                     type: 'lightning_strike_warning',
+                    ownerId: enemy.id,
                     x: targetX + off.dx,
                     y: targetY + off.dy,
                     radius: 35,
@@ -5115,6 +5050,7 @@ export default function CombatArena({
                 bossProjectilesRef.current.push({
                   id: 'thunderstorm_' + Date.now(),
                   type: 'lightning_strike_warning',
+                  ownerId: enemy.id,
                   x: targetX + (Math.random() - 0.5) * 60,
                   y: targetY + (Math.random() - 0.5) * 60,
                   radius: 30,
@@ -5164,9 +5100,8 @@ export default function CombatArena({
           }
         }
 
-        // Check freeze status bypass
-        if (enemy.isFrozen > 0) {
-          enemy.isFrozen = Math.max(0, enemy.isFrozen - elapsedFrames);
+        if (frozen) {
+          enemy.isFrozen = remainingCombatTime(enemy.isFrozen - elapsedFrames);
           // Draw frozen visual overlay iceblock cube
           ctx.save();
           ctx.fillStyle = 'rgba(186, 230, 253, 0.4)';
@@ -5187,14 +5122,17 @@ export default function CombatArena({
         // Apply burning continuous tick damage checks
         if (enemy.burningTicks > 0) {
           const previousBurningTicks = enemy.burningTicks;
-          enemy.burningTicks = Math.max(0, previousBurningTicks - elapsedFrames);
-          if (Math.ceil(previousBurningTicks / 20) > Math.ceil(enemy.burningTicks / 20)) {
+          enemy.burningTicks = remainingCombatTime(previousBurningTicks - elapsedFrames);
+          const burnTicks = countCombatTicks(previousBurningTicks, enemy.burningTicks, 20);
+          for (let tick = 0; tick < burnTicks && enemy.hp > 0; tick++) {
             const burnTickDamage = enemy.burningTickDamage || 20;
-            enemy.hp = Math.max(0, enemy.hp - burnTickDamage);
+            subtractEnemyHp(enemy, burnTickDamage);
             registerComboHit(enemy.x, enemy.y);
             textsRef.current.push(new FloatingDamageText(enemy.x + (Math.random() - 0.5) * 15, enemy.y - enemy.radius, `${burnTickDamage} 🔥`, '#f43f5e', 11));
           }
         }
+
+        if (enemy.hp <= 0) return;
 
         // AI Chasing logic
         const angleToPlayer = Math.atan2(playerRef.current.y - enemy.y, playerRef.current.x - enemy.x);
@@ -5722,11 +5660,22 @@ export default function CombatArena({
         }
       }
 
+      // Resolve impacts on the last protected frame before expiring the window.
+      perfectDodgeWindowRef.current = dodge.remaining;
+      if (currentIsDashing && !dodge.gliding) setIsDashing(false);
       hitStopRenderPendingRef.current = false;
+    };
+  });
+
+  useEffect(() => {
+    const nextDelta = createCombatFrameClock(performance.now());
+    const updateGameLoop = () => {
+      const now = performance.now();
+      const delta = nextDelta(now, loopStateRef.current.fpsLimit);
+      if (delta > 0) combatFrameRef.current(now, delta);
       animationId = requestAnimationFrame(updateGameLoop);
     };
-
-    updateGameLoop();
+    let animationId = requestAnimationFrame(updateGameLoop);
     return () => {
       cancelAnimationFrame(animationId);
       combatActionQueueRef.current = clearCombatActionQueue();
@@ -5744,28 +5693,103 @@ export default function CombatArena({
     };
   }, []);
 
+  const clearHeldInputs = () => {
+    keyboardState.current = {};
+    mobileJoystickState.current = { active: false, x: 0, y: 0 };
+    releaseParry(true);
+  };
+
+  const pauseBattle = () => {
+    const state = loopStateRef.current;
+    clearHeldInputs();
+    if (!state.battleStarted || state.isPaused || state.storyVictory || state.dungeonVictory || state.isGameOver) return;
+    if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
+    countdownIntervalRef.current = null;
+    setCountdownValue(null);
+    pausedAtRef.current ??= Date.now();
+    castTimeline.pause();
+    AetheriaAudioEngine.pauseSpecialUltimateTheme();
+    state.isPaused = true;
+    setIsPaused(true);
+  };
+
+  const resumeBattle = () => {
+    if (document.hidden || (isMobile && window.innerWidth < window.innerHeight)) return;
+    setIsPaused(false);
+    setPendingAction(null);
+    startCountdown(() => {
+      const now = Date.now();
+      const pauseDuration = pausedAtRef.current === null ? 0 : Math.max(0, now - pausedAtRef.current);
+      if (battleStartTimeRef.current !== null) battleStartTimeRef.current += pauseDuration;
+      else battleStartTimeRef.current = now;
+      const deadline = specialUltimateCooldownReadyAtRef.current;
+      if (deadline && deadline > (pausedAtRef.current ?? now)) {
+        specialUltimateCooldownReadyAtRef.current = deadline + pauseDuration;
+        setSpecialUltimateCooldownReadyAt(deadline + pauseDuration);
+        setSpecialUltimateNow(now);
+      }
+      pausedAtRef.current = null;
+      castTimeline.resume();
+      AetheriaAudioEngine.resumeSpecialUltimateTheme();
+    });
+  };
+
+  const togglePause = () => {
+    AetheriaAudioEngine.playClick();
+    if (pendingAction) setPendingAction(null);
+    else if (isPaused) resumeBattle();
+    else pauseBattle();
+  };
+
+  useEffect(() => {
+    const onVisibility = () => { if (document.hidden) pauseBattle(); };
+    const onResize = () => { if (isMobile && window.innerWidth < window.innerHeight) pauseBattle(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', pauseBattle);
+    window.addEventListener('resize', onResize);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', pauseBattle);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [isMobile]);
+
   useCombatKeyboardInput({
     loopStateRef,
     keyboardState,
-    onTogglePause: () => setIsPaused(previous => !previous),
+    onTogglePause: togglePause,
     onBasicAttack: triggerBasicAttack,
     onUltimate: triggerUltimate,
     onSpecialUltimate: triggerSpecialUltimate,
     onElementalSkill: triggerElementalSkill,
     onDodge: triggerDodgeDash,
     onParry: triggerParryBlock,
-    onStopParry: () => setIsParrying(false),
+    onStopParry: () => releaseParry(),
     onSwapPartyIndex: swapPartyIndex
   });
 
   // Handle combat damage logic hitting player target
-  const handlePlayerHit = (enemy: any, amount: number = 200) => {
-    const { combatParty: currentParty, activePartyIndex: currentPartyIndex, isParrying: currentIsParrying, shieldWeight: currentShieldWeight } = loopStateRef.current;
-    const currentActiveChar = currentParty[currentPartyIndex] || null;
-    if (!currentActiveChar) return;
+  const triggerFaultlineReprisal = () => {
+    const goliath = loopStateRef.current.combatParty.find(c => c.id === 'goliath' && c.currentHp > 0);
+    if (!goliath || !isPortraitTierActive(goliath.portraitLevel ?? 0, 3)) return;
+    const { x, y } = playerRef.current;
+    const context = createReactionContext('persistent-field', true, false);
+    enemiesRef.current.forEach(target => {
+      if (target.hp <= 0 || Math.hypot(target.x - x, target.y - y) > 150 + target.radius) return;
+      applySkillDamage(target, goliath.def * 1.6, 'Geo', context);
+      spawnTextRef.current(target.x, target.y - target.radius - 45, 'FAULTLINE REPRISAL', '#fbbf24', 11, true);
+    });
+  };
 
-    if (perfectDodgeWindowRef.current > 0 && triggerPerfectDodge()) {
-      return;
+  const handlePlayerHit = (enemy: any, amount: number = 200) => {
+    const state = loopStateRef.current;
+    const { activePartyIndex: currentPartyIndex, isParrying: currentIsParrying, shieldWeight: currentShieldWeight } = state;
+    const currentActiveChar = state.combatParty[currentPartyIndex];
+    if (state.isGameOver || !currentActiveChar || currentActiveChar.currentHp <= 0) return;
+
+    if (perfectDodgeWindowRef.current > 0) {
+      triggerPerfectDodge();
+      return 'dodged';
     }
 
     let adjustedAmount = Math.round(amount * getWeatherIncomingDamageMultiplier(weatherRef.current));
@@ -5781,7 +5805,8 @@ export default function CombatArena({
 
     // If parry is active precisely
     if (currentIsParrying) {
-      setIsParrying(false);
+      releaseParry(true);
+      HapticManager.trigger('PARRY');
       onIncrementStat('successfulParries');
       if (enemy?.archetypeId === 'bulwark' && enemy.archetypeState) {
         enemy.archetypeState.shieldHp = 0;
@@ -5816,6 +5841,7 @@ export default function CombatArena({
       }
       partyEffectsRef.current = sharedShieldHit.state;
       setPartyEffectRevision(revision => revision + 1);
+      if (!sharedShieldHit.state.shield) triggerFaultlineReprisal();
       spawnFloatingDamageText(
         playerRef.current.x,
         playerRef.current.y - 42,
@@ -5828,110 +5854,82 @@ export default function CombatArena({
       if (adjustedAmount <= 0) return;
     }
 
-    // If shield absorbs damage first
+    // Shared shield, then personal shield, then the active hero's HP.
     if (currentShieldWeight > 0) {
+      const absorbed = Math.min(currentShieldWeight, adjustedAmount);
       if (currentActiveChar.id === 'goliath') {
         dispatchPortraitEvent({
           kind: 'goliath-shield-absorbed', characterId: 'goliath', portraitLevel: currentActiveChar.portraitLevel ?? 0,
-          amount: Math.min(currentShieldWeight, adjustedAmount), defense: currentActiveChar.def
+          amount: absorbed, defense: currentActiveChar.def
         });
-        if (
-          adjustedAmount >= currentShieldWeight
-          && isPortraitTierActive(currentActiveChar.portraitLevel ?? 0, 3)
-          && enemy?.hp > 0
-        ) {
-          applySkillDamage(
-            enemy,
-            currentActiveChar.def * 1.6,
-            'Geo',
-            createReactionContext('persistent-field', true, false),
-            false,
-            false
-          );
-          spawnTextRef.current(enemy.x, enemy.y - enemy.radius - 45, 'FAULTLINE REPRISAL', '#fbbf24', 11, true);
-        }
       }
-      setShieldWeight(w => {
-        const remaining = w - adjustedAmount;
-        if (remaining <= 0) {
-          setShieldActive(null);
-          spawnFloatingDamageText(playerRef.current.x, playerRef.current.y - 30, '🚨 CRYSTAL SHIELD BROKEN!', '#ef4444', 11, true);
-          return 0;
-        }
-        spawnFloatingDamageText(playerRef.current.x, playerRef.current.y - 25, `Shield absorbed ${adjustedAmount}!`, '#38bdf8', 10);
-        return remaining;
-      });
+      const remaining = currentShieldWeight - absorbed;
+      adjustedAmount -= absorbed;
+      if (remaining === 0) {
+        replacePersonalShield(null, 0);
+        triggerFaultlineReprisal();
+        spawnFloatingDamageText(playerRef.current.x, playerRef.current.y - 30, '🚨 CRYSTAL SHIELD BROKEN!', '#ef4444', 11, true);
+      } else {
+        loopStateRef.current.shieldWeight = remaining;
+        setShieldWeight(remaining);
+        spawnFloatingDamageText(playerRef.current.x, playerRef.current.y - 25, `Shield absorbed ${absorbed}!`, '#38bdf8', 10);
+      }
+    }
+    if (adjustedAmount <= 0) return;
+
+    // Shield-break reprisals can heal the wearer through Vampiric Grace.
+    const hpAfterHit = Math.max(0, state.combatParty[currentPartyIndex].currentHp - adjustedAmount);
+    const revived = hpAfterHit === 0 && state.dungeonMode
+      && state.dungeonBuffs.includes('Aetheric Revival') && !hasRevivedRef.current;
+    const currentHp = revived ? Math.round(currentActiveChar.maxHp * 0.5) : hpAfterHit;
+    updateLiveParty(c => c.id === currentActiveChar.id ? { ...c, currentHp } : c);
+
+    if (revived) {
+      hasRevivedRef.current = true;
+      spawnFloatingDamageText(playerRef.current.x, playerRef.current.y - 30, '💖 REVIVED! +50% HP', '#fb7185', 14, true);
+      AetheriaAudioEngine.playUltimate();
+      return;
+    }
+    spawnFloatingDamageText(playerRef.current.x, playerRef.current.y, `-${adjustedAmount}`, '#f43f5e', 14, true);
+    if (currentHp > 0) return;
+
+    characterDeathsRef.current++;
+    const firstAliveIdx = state.combatParty.findIndex(c => c.currentHp > 0);
+    if (firstAliveIdx === -1) {
+      state.isGameOver = true;
+      resetCombatPolishState(false);
+      updatePartyEffects(clearPartyEffects(partyEffectsRef.current));
+      setIsGameOver(true);
+      setWaveAetherEcho(null);
+      setActiveEchoNotification(null);
+      AetheriaAudioEngine.playGameOver();
       return;
     }
 
-    // Decrease active character dynamic hp with proper gameover checks
-    setCombatParty(pList => {
-      let revived = false;
-      const updatedParty = pList.map((c, idx) => {
-        if (idx === currentPartyIndex) {
-          const nextHp = c.currentHp - adjustedAmount;
-          if (nextHp <= 0 && loopStateRef.current.dungeonMode && loopStateRef.current.dungeonBuffs.includes('Aetheric Revival') && !hasRevivedRef.current) {
-            hasRevivedRef.current = true;
-            revived = true;
-            return { ...c, currentHp: Math.round(c.maxHp * 0.5) };
-          }
-          if (nextHp <= 0) {
-            characterDeathsRef.current++;
-          }
-          return { ...c, currentHp: Math.max(0, nextHp) };
-        }
-        return c;
-      });
-
-      if (revived) {
-        spawnFloatingDamageText(playerRef.current.x, playerRef.current.y - 30, '💖 REVIVED! +50% HP', '#fb7185', 14, true);
-        AetheriaAudioEngine.playUltimate();
-      } else {
-        // Show float
-        spawnFloatingDamageText(playerRef.current.x, playerRef.current.y, `-${adjustedAmount}`, '#f43f5e', 14, true);
-      }
-
-      // Check if all party members are dead
-      const anyAlive = updatedParty.some(c => c.currentHp > 0);
-      if (!anyAlive) {
-        resetCombatPolishState(false);
-        updatePartyEffects(clearPartyEffects(partyEffectsRef.current));
-        setIsGameOver(true);
-        setWaveAetherEcho(null);
-        setActiveEchoNotification(null);
-        AetheriaAudioEngine.playGameOver();
-      } else {
-        // Swap to another alive character if current active character just died
-        const activeCharStillAlive = updatedParty[currentPartyIndex].currentHp > 0;
-        if (!activeCharStillAlive) {
-          resetComboState();
-          perfectDodgeDamageBuffRef.current = 0;
-          const firstAliveIdx = updatedParty.findIndex(c => c.currentHp > 0);
-          if (firstAliveIdx !== -1) {
-            setActivePartyIndex(firstAliveIdx);
-            const swapped = updatedParty[firstAliveIdx];
-            spawnFloatingDamageText(playerRef.current.x, playerRef.current.y - 45, `FALLBACK: ${swapped.name}!`, getElementColorHex(swapped.element), 14);
-          }
-        }
-      }
-      return updatedParty;
-    });
+    resetComboState();
+    perfectDodgeDamageBuffRef.current = 0;
+    const swapped = state.combatParty[firstAliveIdx];
+    state.activePartyIndex = firstAliveIdx;
+    state.activeChar = swapped;
+    setActivePartyIndex(firstAliveIdx);
+    spawnFloatingDamageText(playerRef.current.x, playerRef.current.y - 45, `FALLBACK: ${swapped.name}!`, getElementColorHex(swapped.element), 14);
   };
 
   // Sound Engine synchronization values
-  const [audioMuted, setAudioMuted] = useState(AetheriaAudioEngine.getMuteState());
-  const [musicPlaying, setMusicPlaying] = useState(AetheriaAudioEngine.getMusicState());
+  const audioMuted = React.useSyncExternalStore(AetheriaAudioEngine.subscribe, () => AetheriaAudioEngine.getMuteState());
+  const musicPlaying = React.useSyncExternalStore(AetheriaAudioEngine.subscribe, () => AetheriaAudioEngine.getMusicState());
+
+  useEffect(() => {
+    if (showSpecialUltimateButton && musicPlaying) AetheriaAudioEngine.prepareSpecialUltimateTheme();
+  }, [showSpecialUltimateButton, musicPlaying]);
 
   const toggleArenaMute = () => {
-    const nextMuted = !audioMuted;
-    AetheriaAudioEngine.setMute(nextMuted);
-    setAudioMuted(nextMuted);
+    AetheriaAudioEngine.setMute(!audioMuted);
     AetheriaAudioEngine.playClick();
   };
 
   const toggleArenaMusic = () => {
-    const nextPlaying = AetheriaAudioEngine.toggleMusic();
-    setMusicPlaying(nextPlaying);
+    AetheriaAudioEngine.toggleMusic();
     AetheriaAudioEngine.playClick();
   };
 
@@ -5988,6 +5986,7 @@ export default function CombatArena({
 
   const handleRestartCombat = () => {
     AetheriaAudioEngine.playClick();
+    scoreRef.current = 0;
     setGameScore(0);
     setCurrentWave(1);
     setIsGameOver(false);
@@ -6000,33 +5999,49 @@ export default function CombatArena({
     setStoryStarsEarned(0);
     setStoryElapsedSecs(0);
     battleStartTimeRef.current = null;
+    pausedAtRef.current = null;
+    clearHeldInputs();
+    setPendingAction(null);
+    setDungeonVictory(false);
+    setSpecialUltimateCooldownReadyAt(0);
+    specialUltimateCooldownReadyAtRef.current = 0;
+    staminaRef.current = 100;
+    setStamina(100);
+    setShieldWeight(0);
+    setShieldActive(null);
+    parryCdRef.current = dodgeCdRef.current = basicAttackCooldownRef.current = 0;
+    setParryCd(0);
+    setDodgeCd(0);
+    setTimeDisordered(0);
+    setShowDesktopControls(false);
+    enemiesRef.current = [];
+    textsRef.current = [];
     characterDeathsRef.current = 0;
     setDroppedArtifacts([]);
-    setActiveArtifactNotification(null);
+    waveReceipt.current = emptyWaveReceipt();
+    setWaveDrops([]);
     setActiveEchoNotification(null);
     setWaveAetherEcho(null);
     resetCombatPolishState(true);
     updatePartyEffects(clearPartyEffects(partyEffectsRef.current));
     
-    setCombatParty(pList => pList.map(c => ({
-      ...c,
-      currentHp: c.maxHp,
-      ultimateEnergy: 0
-    })));
-    
-    // Quick indicator float
-    const resetProgressLabel = storyMode
-      ? 'STAGE READY'
-      : dungeonMode
-        ? 'ROOM READY'
-        : 'WAVE 1 PREPARED';
-    spawnFloatingDamageText(400, 200, `WARFARE RESET • ${resetProgressLabel}`, '#10b981', 16, true, false);
+    // A retry is a fresh entry, not a heal for defeated heroes carried into a Ruins room.
+    const initial = startingPartyRef.current.map(c => ({ ...c }));
+    setCombatParty(initial);
+    setActivePartyIndex(resolveActivePartyIndex(initial));
   };
 
+  useEffect(() => {
+    if (!dungeonMode || !onDungeonAttemptChange) return;
+    if (isGameOver) onDungeonAttemptChange('defeat', combatParty);
+    else if (dungeonVictory) onDungeonAttemptChange('victory', combatParty);
+    else if (!battleStarted) onDungeonAttemptChange('ready', combatParty);
+  }, [dungeonMode, battleStarted, isGameOver, dungeonVictory, combatParty, onDungeonAttemptChange]);
+
   const bossHpPct = bossHp !== null ? bossHp / bossMaxHp : null;
-  const bossPhase = bossHpPct === null ? 1 : bossHpPct <= 0.25 ? 3 : bossHpPct <= 0.50 ? 2 : 1;
+  const bossPhase = getBossPhase(bossHpPct ?? 1);
   const bossHpPanelClass = bossHpPct !== null && bossHpPct <= 0.10
-    ? 'border-red-400 shadow-[0_0_38px_rgba(239,68,68,0.58)] animate-pulse'
+    ? 'border-red-400 shadow-[0_0_28px_rgba(239,68,68,0.4)]'
     : bossHpPct !== null && bossHpPct <= 0.25
       ? 'border-red-500/70 shadow-[0_0_32px_rgba(220,38,38,0.45)]'
       : bossHpPct !== null && bossHpPct <= 0.50
@@ -6035,9 +6050,9 @@ export default function CombatArena({
           ? 'border-amber-400/45 shadow-[0_0_26px_rgba(251,191,36,0.32)]'
           : 'border-white/15 shadow-[0_0_25px_rgba(239,68,68,0.25)]';
   const bossHpFillClass = bossHpPct !== null && bossHpPct <= 0.10
-    ? 'bg-gradient-to-r from-red-700 via-rose-500 to-white animate-pulse'
+    ? 'bg-gradient-to-r from-red-700 via-rose-500 to-rose-200'
     : bossHpPct !== null && bossHpPct <= 0.25
-      ? 'bg-gradient-to-r from-red-700 via-red-500 to-orange-400 animate-pulse'
+      ? 'bg-gradient-to-r from-red-700 via-red-500 to-orange-400'
       : bossHpPct !== null && bossHpPct <= 0.50
         ? 'bg-gradient-to-r from-orange-600 via-red-500 to-amber-400'
         : bossHpPct !== null && bossHpPct <= 0.75
@@ -6051,191 +6066,122 @@ export default function CombatArena({
     currentWeather === 'Blood Moon' ? 'bg-[radial-gradient(circle_at_50%_20%,rgba(220,38,38,0.24),rgba(69,10,10,0.34)_62%,rgba(0,0,0,0.22))] animate-pulse' :
     '';
 
-  const activeTheme = getElementUiTheme(activeChar?.element);
-  const activeSkillCooldown = activeChar?.skillCooldownRemaining || 0;
-  const renderSpecialUltimateButton = (placement: 'desktop-story' | 'desktop-default' | 'mobile') => {
-    if (!showSpecialUltimateButton || !availableSpecialUltimate) return null;
-
-    if (placement === 'mobile') {
-      return (
-        <button
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            e.preventDefault();
-            triggerSpecialUltimate();
-          }}
-          className="special-ultimate-mobile-button rgb-special-button z-50 rounded-xl border border-white/60 px-3 py-1.5 text-center font-black uppercase tracking-widest shadow-2xl active:scale-95 transition-all touch-none"
-          style={{ ...mobileControlStyles.specialUltimate, touchAction: 'none' }}
-        >
-          <span className="block text-[8.5px] leading-tight">SPECIAL ULTIMATE READY!</span>
-          <span className="block text-[7px] font-mono opacity-80 mt-0.5 leading-tight">{availableSpecialUltimate.combo.name}</span>
-        </button>
-      );
+  const canPlay = battleStarted && !isPaused && !isGameOver && !storyVictory && !dungeonVictory
+    && !isUltCutsceneActive && countdownValue === null && !waveClearMessage;
+  // The touch controls unmount during transitions; a held pointer may never send pointerup.
+  useLayoutEffect(() => {
+    if (!canPlay && isMobile) {
+      mobileJoystickState.current = { active: false, x: 0, y: 0 };
+      if (parryHeldRef.current) releaseParry(true);
     }
+  }, [canPlay, isMobile]);
+  const hasLivingParty = combatParty.some(member => member.currentHp > 0);
+  const activeSkillCooldown = activeChar?.id === 'raijin' && isPortraitTierActive(activeChar.portraitLevel ?? 0, 3)
+    && portraitCombatRef.current.raijinSkillRecastAvailable && portraitCombatRef.current.raijinSkillRecastWindow > 0
+      ? 0 : activeChar?.skillCooldownRemaining ?? 0;
+  const venueArt = useMemo(() => {
+    if (!storyMode) return null;
+    const background = getStoryScene(storyStageId, 'before', storyChoiceSelections).backgroundId;
+    return background ? getStoryArtwork(background) : null;
+  }, [storyMode, storyStageId, storyChoiceSelections]);
+  const energyPercent = (member: CombatCharacter) =>
+    member.ultimateEnergy >= member.ultimateMaxEnergy ? 100 : Math.min(99, Math.floor(100 * member.ultimateEnergy / member.ultimateMaxEnergy));
+  const burstCharge = activeChar ? energyPercent(activeChar) : 0;
+  const battlefield = arenaLocationRef.current;
+  const encounter = useMemo(() => storyMode ? getStageSpec(storyStageId, storyChoiceSelections).name : battlefield.name,
+    [storyMode, storyStageId, storyChoiceSelections, battlefield]);
 
+  useGameOverlay(true);
+
+  // Mobile browsers suppress click while a second finger holds the joystick.
+  // Match the ability controls: dispatch once on press, or via a keyboard/AT click.
+  const battlePress = (activate: () => void) => isMobile ? {
+    onPointerDown(event: React.PointerEvent<HTMLButtonElement>) {
+      if (event.button !== 0 || event.currentTarget.disabled) return;
+      event.preventDefault();
+      activate();
+    },
+    onClick(event: React.MouseEvent<HTMLButtonElement>) {
+      if (!event.detail) activate();
+    },
+  } : { onClick: activate };
+
+  const renderSpecialUltimateButton = (placement: 'desktop-story' | 'desktop-default' | 'mobile') => {
+    if (!canPlay || !showSpecialUltimateButton || !availableSpecialUltimate) return null;
     return (
-      <button
-        onClick={() => triggerSpecialUltimate()}
-        className={`rgb-special-button relative overflow-hidden p-4 rounded-xl flex flex-col items-center justify-center gap-2 active:scale-95 transition-all h-24 cursor-pointer font-black border border-white/60 shadow-[0_0_30px_rgba(255,255,255,0.35)] ${
-          placement === 'desktop-story' ? 'w-40 xl:w-48' : 'w-52'
-        }`}
+      <button type="button"
+        {...battlePress(triggerSpecialUltimate)}
+        aria-label={`Special Ultimate: ${availableSpecialUltimate.combo.name}`}
+        title={availableSpecialUltimate.combo.name}
+        className={`battle-special rgb-special-button ${placement === 'mobile' ? 'special-ultimate-mobile-button' : ''}`}
+        style={placement === 'mobile' ? mobileControlStyles.specialUltimate : undefined}
       >
-        <span className="absolute inset-x-0 top-0 h-1 bg-white/50" />
-        <Sparkles className="w-6 h-6 animate-pulse" />
-        <span className="text-[11px] uppercase font-black tracking-widest font-display leading-tight">
-          SPECIAL ULTIMATE READY! [Z]
-        </span>
-        <span className="text-[9px] uppercase font-mono tracking-wider opacity-80">
-          {availableSpecialUltimate.combo.name}
-        </span>
+        <Sparkles aria-hidden="true" />
+        <span>Special {placement === 'mobile' ? 'Ultimate' : '[Z]'}</span>
+        <small>{availableSpecialUltimate.combo.name}</small>
       </button>
     );
   };
 
-  return (
-    <div 
-      className={isMobile 
-        ? `fixed inset-0 z-50 w-screen h-screen bg-slate-950 overflow-hidden flex flex-col min-h-0`
-        : `bg-[#0b0f19]/85 border rounded-xl overflow-hidden flex flex-col h-full min-h-[600px] backdrop-blur-md transition-all duration-500 ${activeTheme.borderClass} ${activeTheme.shadowGlow} ${activeTheme.pulseGlowClass}`
-      }
+  return createPortal(
+    <div
       id="combat-arena-container"
-      style={{
-        backgroundImage: `linear-gradient(to bottom right, ${activeTheme.bgGradient.replace('from-', '').split(' ')[0]}, #0b0f19)`
-      }}
+      className="battle-stage"
+      data-touch={isMobile}
+      data-started={battleStarted}
+      style={{ '--battle-accent': activeChar ? getElementColorHex(activeChar.element) : battlefield.accent } as React.CSSProperties}
     >
-      
-      {/* Top Combat Info HUD */}
-      <div className={`bg-[#060810]/95 ${isMobile ? 'px-4 py-2.5 flex-row items-center justify-between' : 'px-5 py-4 flex-col md:flex-row items-start md:items-center justify-between'} border-b border-white/10 flex gap-4`}>
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="w-1.5 h-3.5 bg-red-500 rounded-sm"></div>
-            <h3 className="text-xs font-black text-rose-450 uppercase tracking-widest leading-none font-display flex flex-wrap items-center gap-2">
-              <span>{sessionPresentation.eyebrow} • <span className="text-yellow-450 font-mono">{sessionPresentation.progressLabel}</span></span>
-              {/* Weather HUD Badge */}
-              <span className={`text-[9px] font-extrabold uppercase px-2 py-0.5 rounded border ${
-                currentWeather === 'Sunny' ? 'bg-amber-500/10 border-amber-500/30 text-amber-400' :
-                currentWeather === 'Rain' ? 'bg-cyan-500/10 border-cyan-500/30 text-cyan-400' :
-                currentWeather === 'Thunderstorm' ? 'bg-purple-500/10 border-purple-500/30 text-purple-400' :
-                currentWeather === 'Snow' ? 'bg-sky-400/10 border-sky-400/30 text-sky-300' :
-                weatherRarity === 'Legendary' ? 'bg-red-500/15 border-red-400/50 text-red-200' :
-                'bg-fuchsia-500/15 border-fuchsia-400/40 text-fuchsia-200'
-              } flex items-center gap-1`}>
-                {currentWeather === 'Sunny' && <Sun className="w-3 h-3 text-amber-400 animate-spin" style={{ animationDuration: '6s' }} />}
-                {currentWeather === 'Rain' && <CloudRain className="w-3 h-3 text-cyan-400" />}
-                {currentWeather === 'Thunderstorm' && <CloudLightning className="w-3 h-3 text-purple-400" />}
-                {currentWeather === 'Snow' && <Snowflake className="w-3 h-3 text-sky-300 animate-pulse" />}
-                {!isNormalWeather(currentWeather) && <Sparkles className="w-3 h-3 animate-pulse" />}
-                <span>{currentWeather}</span>
-              </span>
-              {activeAetherEcho && (
-                <span
-                  className="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded border bg-slate-950/70 flex items-center gap-1"
-                  style={{
-                    borderColor: `${activeAetherEcho.auraColor}88`,
-                    color: activeAetherEcho.auraColor
-                  }}
-                >
-                  <Sparkles className="w-3 h-3" />
-                  <span>Echo {activeAetherEcho.rarity} x{activeAetherEcho.damageMultiplier}</span>
-                </span>
-              )}
-            </h3>
+      <div className="battle-header" inert={isPaused || isGameOver || storyVictory || dungeonVictory}>
+        <div className="battle-header__scene">
+          <h3>
+            <span>{sessionPresentation.eyebrow}</span>
+            <strong>{sessionPresentation.progressLabel}</strong>
+          </h3>
+          <div className="battle-conditions">
+            <span className="battle-weather" data-weather={currentWeather} data-rarity={weatherRarity}>
+              {currentWeather === 'Sunny' && <Sun />}
+              {currentWeather === 'Rain' && <CloudRain />}
+              {currentWeather === 'Thunderstorm' && <CloudLightning />}
+              {currentWeather === 'Snow' && <Snowflake />}
+              {!isNormalWeather(currentWeather) && <Sparkles />}
+              {currentWeather}
+            </span>
+            {activeAetherEcho && <span style={{ color: activeAetherEcho.auraColor }}>
+              <Sparkles /> Echo {activeAetherEcho.rarity} x{activeAetherEcho.damageMultiplier}
+            </span>}
+            {!storyMode && !dungeonMode && <span className="battle-points">{gameScore} pts</span>}
           </div>
-          {!isMobile && !storyMode && !dungeonMode && (
-            <p className="text-[10.5px] text-slate-400 mt-1 uppercase font-mono tracking-wide">
-              Score: <span className="text-white font-bold">{gameScore} pts</span> • Aim Option: <span className="text-cyan-400">Mouse Click Strike</span>
-            </p>
-          )}
-          {activeResonances.length > 0 && (
-            <div className="flex gap-1.5 flex-wrap items-center mt-2">
-              {activeResonances.map(res => (
-                <span 
-                  key={res.key} 
-                  title={res.desc}
-                  className="text-[9px] font-black uppercase px-2 py-0.5 rounded border bg-emerald-500/10 border-emerald-500/35 text-emerald-400 flex items-center gap-1 shadow-sm select-none font-mono"
-                >
-                  ✨ {res.name}
-                </span>
-              ))}
-            </div>
-          )}
-          {dungeonMode && dungeonBuffs && dungeonBuffs.length > 0 && (
-            <div className="flex gap-1.5 flex-wrap items-center mt-1.5">
-              {dungeonBuffs.map((buff, bIdx) => (
-                <span 
-                  key={bIdx}
-                  className="text-[9px] font-black uppercase px-2 py-0.5 rounded border bg-indigo-500/10 border-indigo-500/35 text-indigo-400 flex items-center gap-1 shadow-sm select-none font-mono"
-                >
-                  🔮 {buff}
-                </span>
-              ))}
-            </div>
-          )}
         </div>
-
-        {/* Live Records and settings trigger */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Highscore indicator badges */}
-          <div
-            data-testid="combat-record-badge"
-            className={`bg-amber-500/10 border border-amber-500/30 text-amber-400 font-mono font-black uppercase rounded flex items-center gap-1 whitespace-nowrap ${
-              isMobile ? 'text-[7px] py-1 px-1.5' : 'text-[9px] py-1 px-2.5'
-            }`}
-          >
-              <Trophy className="w-2.5 h-2.5" /> {sessionPresentation.recordLabel}: {sessionPresentation.recordValue}
-          </div>
-
-          <div className="flex gap-2">
-            {/* System Audio buttons */}
-            <button
-              onClick={toggleArenaMute}
-              title={audioMuted ? "Unmute Sounds" : "Mute Sounds"}
-              className={`p-2 rounded-lg border transition-all cursor-pointer ${
-                audioMuted 
-                  ? 'bg-red-500/10 border-red-500/35 text-red-400' 
-                  : 'bg-black/40 border-white/10 text-slate-300 hover:text-white'
-              }`}
-            >
-              {audioMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+        <div className="battle-bonuses">
+          {activeResonances.map(res => <span key={res.key} title={res.desc}><Sparkles />{res.name}</span>)}
+          {dungeonMode && dungeonBuffs.map((buff, index) => <span key={index}>{buff}</span>)}
+        </div>
+        <div className="battle-record" data-testid="combat-record-badge">
+          <Trophy /><span>{sessionPresentation.recordLabel}</span><strong>{sessionPresentation.recordValue}</strong>
+        </div>
+        <div className="battle-tools">
+          <button type="button" {...battlePress(toggleArenaMute)} title={audioMuted ? 'Unmute effects' : 'Mute effects'}
+            aria-label="Sound effects" aria-pressed={!audioMuted}>
+            {audioMuted ? <VolumeX /> : <Volume2 />}
+          </button>
+          <button type="button" {...battlePress(toggleArenaMusic)} title="Toggle background music" aria-label="Toggle background music"
+            aria-pressed={musicPlaying}>
+            <Music />
+          </button>
+          {battleStarted && (
+            <button type="button" className="battle-pause-trigger" {...battlePress(togglePause)} aria-label="Pause"
+              title="Pause" disabled={isGameOver || storyVictory || dungeonVictory}>
+              <Pause /><span>Pause</span>
             </button>
-
-            {!isMobile && (
-              <button
-                onClick={toggleArenaMusic}
-                title="Toggle retro BGM tune"
-                className={`p-2 rounded-lg border transition-all text-xs font-bold uppercase tracking-wider cursor-pointer flex items-center gap-1 ${
-                  musicPlaying 
-                    ? 'bg-indigo-500/20 border-indigo-500 text-indigo-300' 
-                    : 'bg-black/40 border-white/10 text-slate-400'
-                }`}
-              >
-                🎵 BGM: {musicPlaying ? "ON" : "OFF"}
-              </button>
-            )}
-
-
-            {/* Pause buttons */}
-            <button
-              onClick={() => { AetheriaAudioEngine.playClick(); setIsPaused(p => !p); }}
-              className="p-1.5 px-3 bg-red-600 hover:bg-red-700 text-white text-[9.5px] rounded-md font-black uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 shadow-md shadow-red-950/40"
-            >
-              <Pause className="w-3 h-3" /> <span className="hidden sm:inline">Pause</span>
+          )}
+          {!battleStarted && onExitToWiki && (
+            <button type="button" onClick={() => { AetheriaAudioEngine.playClick(); onExitToWiki(); }} aria-label="Exit" title="Exit">
+              <X />
             </button>
-
-            {isMobile && onExitToWiki && (
-              <button
-                onClick={() => { AetheriaAudioEngine.playClick(); onExitToWiki(); }}
-                className="p-1.5 px-3 bg-slate-800 hover:bg-slate-700 text-slate-100 text-[9.5px] rounded-md font-black uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 shadow-md border border-white/5"
-              >
-                Exit
-              </button>
-            )}
-          </div>
+          )}
         </div>
       </div>
-
-      {/* Primary interactive Combat Container */}
-      <div ref={containerRef} className="flex-1 min-h-[350px] bg-[#03060f] relative overflow-hidden flex flex-col justify-end">
+      <div ref={containerRef} className="battle-field">
         {isActiveCharacterCritical && battleStarted && !isGameOver && (
           <div
             data-testid="critical-health-overlay"
@@ -6270,7 +6216,7 @@ export default function CombatArena({
           </div>
         )}
         {comboCount >= 2 && (
-          <div className={`${isMobile ? 'absolute top-2 right-3' : 'absolute top-[19.5rem] left-4'} z-30 pointer-events-none select-none`}>
+          <div className="battle-combo absolute z-30 pointer-events-none select-none">
             <div
               className={`rounded-full border bg-black/55 backdrop-blur-md ${isMobile ? 'px-2.5 py-1' : 'px-3 py-1.5'} text-center shadow-xl ${
                 comboPulse ? 'combo-pulse-badge' : ''
@@ -6310,29 +6256,20 @@ export default function CombatArena({
         {/* STORY MODE STAGE CLEAR OVERLAY */}
         {storyVictory && (
           (() => {
-            const spec = getStageSpec(storyStageId);
-            const isFirstClear = !saveState?.storyProgress?.completedStages.includes(storyStageId);
-            const gemsReward = isHardMode ? 0 : spec.firstClearRewards.gems;
-            const moraReward = isHardMode ? spec.firstClearRewards.mora * 2 : spec.firstClearRewards.mora;
-            const charXpReward = isHardMode ? spec.firstClearRewards.charXp * 2 : spec.firstClearRewards.charXp;
+            const payout = storyPayout ?? getStoryPayout(saveState?.storyProgress, storyStageId, isHardMode, storyChoiceSelections);
             const improvedTime = getImprovedClearTime(storyBestClearSecs, storyElapsedSecs);
             const displayedBestTime = improvedTime ?? storyBestClearSecs ?? storyElapsedSecs;
 
             return (
               <StoryRewards
-                stageId={storyStageId}
-                isHardMode={isHardMode}
-                isFirstClear={isFirstClear}
+                title={encounter}
+                progressLabel={sessionPresentation.deploymentLabel}
+                payout={payout}
                 starsEarned={storyStarsEarned}
                 deathsCount={characterDeathsRef.current}
                 durationSecs={storyElapsedSecs}
                 bestTimeSecs={displayedBestTime}
                 isNewRecord={improvedTime !== undefined}
-                gemsReward={gemsReward}
-                moraReward={moraReward}
-                charXpReward={charXpReward}
-                specialItem={spec.firstClearRewards.specialItem}
-                ascensionMaterialCount={spec.firstClearRewards.ascensionMaterialCount}
                 onProceed={() => {
                   if (onStoryBattleEnd) {
                     onStoryBattleEnd(true, {
@@ -6351,16 +6288,16 @@ export default function CombatArena({
 
         {/* ROGUE DUNGEON ROOM CLEAR OVERLAY */}
         {dungeonVictory && (
-          <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-md flex items-center justify-center z-55">
+          <div className="battle-room-clear absolute inset-0 bg-slate-950/80 backdrop-blur-md flex items-center justify-center z-55">
             <div className="bg-slate-900 border-2 border-emerald-500 rounded-xl p-8 max-w-sm w-full text-center space-y-6 shadow-[0_0_50px_rgba(16,185,129,0.3)]">
               <div className="w-16 h-16 bg-emerald-500/10 rounded-full flex items-center justify-center border border-emerald-400 mx-auto">
                 <Trophy className="w-8 h-8 text-emerald-400 animate-bounce" />
               </div>
               <h3 className="text-2xl font-black text-emerald-400 font-display tracking-widest uppercase">
-                ROOM CLEANSED
+                Room {dungeonRoomIdx + 1} cleared
               </h3>
               <p className="text-slate-400 text-xs font-mono uppercase">
-                The dimensional link is stabilized. Proceed deeper into the ruins...
+                {dungeonRoomType === 'boss' ? 'The final guardian has fallen. View your run results.' : 'HP and Burst energy carry into the next room.'}
               </p>
               
               <button
@@ -6378,95 +6315,78 @@ export default function CombatArena({
                 }}
                 className="w-full p-3 bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-black text-xs uppercase tracking-widest rounded-lg cursor-pointer transition-colors shadow-lg shadow-emerald-950/50"
               >
-                ➡️ PROCEED TO NEXT ROOM
+                Return to Ruins
               </button>
             </div>
           </div>
         )}
 
-        {/* WAVE ALERT SUCCESS BANNER OVERLAY */}
-        {waveClearMessage && (
-          <div className="absolute inset-0 bg-[#020617]/70 backdrop-blur-xs flex items-center justify-center z-35 animate-fade-in pointer-events-none">
-            <div className="bg-slate-950/90 border border-emerald-500/30 p-8 rounded-xl max-w-sm text-center shadow-[0_0_40px_rgba(16,185,129,0.35)] flex flex-col items-center gap-4">
-              <div className="w-12 h-12 bg-emerald-500/25 rounded-full flex items-center justify-center border border-emerald-400">
-                <Sparkles className="w-6 h-6 text-emerald-400 animate-pulse" />
-              </div>
-              <h2 className="text-xl font-black text-emerald-400 font-display tracking-widest uppercase">AREA CLEANSED</h2>
-              <p className="text-xs text-slate-300 font-mono uppercase tracking-wider">{waveClearMessage}</p>
-              <div className="text-[10px] text-slate-500 font-mono">STABILIZING MATRIX FOR NEXT INCURSION...</div>
+        {waveClearMessage && !isPaused && countdownValue === null && (
+          <div className="battle-wave-clear" role="status">
+            <div className="battle-wave-clear__summary">
+              <h2><Trophy aria-hidden="true" /> Wave {currentWave} secured</h2>
+              <p>{waveClearMessage}</p>
+              {waveDrops.map(({ artifact, source }) => (
+                <div key={artifact.id} className="battle-wave-clear__drop" data-rarity={artifact.rarity}>
+                  {source === 'Relic' && <small>Relic</small>}
+                  <ArtifactSlotIcon slot={artifact.slot} />
+                  <span>{artifact.name}</span>
+                  <strong>{artifact.rarity}<Star fill="currentColor" aria-label="stars" /></strong>
+                </div>
+              ))}
+              <small>Next: {(currentWave + 1) % (isArtifactGrindMode ? 10 : 5) === 0 ? 'Boss wave' : 'Wave'} {currentWave + 1}</small>
             </div>
           </div>
         )}
 
-        {/* AETHER ECHO AWAKENED NOTIFICATION */}
-        {activeEchoNotification && (
-          <div className="absolute top-16 md:top-20 left-1/2 -translate-x-1/2 z-50 animate-fade-in pointer-events-none max-w-sm w-full px-4">
-            <div
-              className="bg-[#07101f]/95 border p-3 rounded-xl flex items-center gap-3 shadow-[0_0_24px_rgba(56,189,248,0.22)] backdrop-blur-md"
-              style={{
-                borderColor: `${activeAetherEcho?.auraColor || '#38bdf8'}99`,
-                boxShadow: `0 0 24px ${activeAetherEcho?.auraColor || '#38bdf8'}33`
-              }}
-            >
-              <div
-                className="w-8 h-8 rounded-lg border flex items-center justify-center"
-                style={{
-                  borderColor: `${activeAetherEcho?.auraColor || '#38bdf8'}66`,
-                  backgroundColor: `${activeAetherEcho?.auraColor || '#38bdf8'}18`
-                }}
-              >
-                <Sparkles className="w-4 h-4" style={{ color: activeAetherEcho?.auraColor || '#38bdf8' }} />
-              </div>
-              <div>
-                <span className="text-[8px] font-black uppercase tracking-widest font-mono block" style={{ color: activeAetherEcho?.auraColor || '#38bdf8' }}>
-                  Aether Echo
-                </span>
-                <p className="text-[10px] text-white font-extrabold uppercase">
-                  {activeEchoNotification}
-                </p>
-              </div>
-            </div>
+        {activeEchoNotification && activeAetherEcho && canPlay && (
+          <div role="status" className="battle-echo" style={{ color: activeAetherEcho.auraColor }}>
+            <Sparkles aria-hidden="true" /> {activeEchoNotification}
           </div>
         )}
 
-        {/* ARTIFACT DROPPED NOTIFICATION */}
-        {activeArtifactNotification && (
-          <div className="absolute top-24 left-1/2 -translate-x-1/2 z-50 animate-fade-in pointer-events-none max-w-sm w-full px-4">
-            <div className="bg-[#0b1329]/95 border border-amber-400/40 p-3 rounded-xl flex items-center gap-3 shadow-[0_0_20px_rgba(251,191,36,0.25)] backdrop-blur-md">
-              <div className="w-8 h-8 rounded-lg bg-amber-400/10 border border-amber-400/20 flex items-center justify-center">
-                <Layers className="w-4 h-4 text-amber-400" />
-              </div>
-              <div>
-                <span className="text-[8px] font-black text-amber-400 uppercase tracking-widest font-mono block">Incursion Loot Dropped</span>
-                <p className="text-[10px] text-white font-extrabold uppercase">{activeArtifactNotification}</p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Dynamic active Boss Red Healthbar */}
-        {spawnerPreset === 'boss' && bossHp !== null && (
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 max-w-lg w-full px-4 z-40">
-            <div className={`bg-black/85 border p-3 rounded-lg flex flex-col gap-1.5 backdrop-blur-md ${bossHpPanelClass}`}>
-              <div className="flex justify-between items-center text-[10px]">
-                <span className="font-extrabold text-red-400 tracking-wider uppercase font-display flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
-                  {bossName || 'THE CALAMITY EROSION DRAKE'}
-                </span>
-                <span className="font-black text-slate-200 font-mono text-[11px]">{bossHp} / {bossMaxHp} HP</span>
-              </div>
-              <div className="bg-slate-950 rounded-sm h-3 overflow-hidden border border-white/10 p-[1px]">
-                <div 
-                  className={`${bossHpFillClass} h-full shadow-[0_0_10px_rgba(239,68,68,0.6)] transition-all duration-100`}
-                  style={{ width: `${Math.max(0, (bossHp / bossMaxHp) * 100)}%` }}
-                />
+        <div className="battle-vitals">
+          {bossHp !== null && bossHp > 0 && battleStarted && (
+            <div className="battle-boss" data-phase={bossPhase}>
+              <div className={`bg-black/85 border p-3 rounded-lg flex flex-col gap-1.5 backdrop-blur-md ${bossHpPanelClass}`}>
+                <div className="flex justify-between items-center text-[10px]">
+                  <span className="font-extrabold text-red-400 tracking-wider uppercase font-display flex items-center gap-1.5">
+                    <b className="battle-boss__phase" aria-label={`Phase ${bossPhase}`}>{['I', 'II', 'III'][bossPhase - 1]}</b>
+                    {bossName || 'Boss'}
+                  </span>
+                  <span className="font-black text-slate-200 font-mono text-[11px]">{Math.ceil(bossHp)} / {bossMaxHp} HP</span>
+                </div>
+                <div className="battle-boss__meter bg-slate-950 rounded-sm h-3 overflow-hidden border border-white/10 p-[1px]"
+                  role="meter" aria-label={`${bossName || 'Boss'} health`} aria-valuenow={Math.ceil(bossHp)} aria-valuemax={bossMaxHp}>
+                  <div
+                    className={`${bossHpFillClass} h-full shadow-[0_0_10px_rgba(239,68,68,0.6)] transition-all duration-100`}
+                    style={{ width: `${Math.max(0, (bossHp / bossMaxHp) * 100)}%` }}
+                  />
+                  <i style={{ left: '25%' }} /><i style={{ left: '50%' }} />
+                </div>
               </div>
             </div>
+          )}
+          <div className="battle-shields">
+            {canPlay && partyEffectsRef.current.shield && partyEffectsRef.current.shield.currentHp > 0 && (
+              <div className="battle-shield" title="Protective Canopy">
+                <ShieldAlert aria-hidden="true" />
+                <span>Protective Canopy</span>
+                <b>{Math.ceil(partyEffectsRef.current.shield.currentHp)} / {Math.ceil(partyEffectsRef.current.shield.maxHp)}</b>
+              </div>
+            )}
+            {canPlay && shieldWeight > 0 && shieldActive && (
+              <div className="battle-shield" style={{ color: getElementColorHex(shieldActive) }}>
+                <ElementSigil element={shieldActive} />
+                <span>{shieldActive} shield</span>
+                <b>{Math.ceil(shieldWeight)} HP</b>
+              </div>
+            )}
           </div>
-        )}
+        </div>
 
         {/* Keyboard controllers help tip sheet */}
-        {!isMobile && (
+        {!isMobile && canPlay && (
           <>
           <button
             type="button"
@@ -6480,11 +6400,11 @@ export default function CombatArena({
             Combat Controls
           </button>
           {showDesktopControls && (
-          <div id="combat-controls-panel" className="absolute top-14 left-4 bg-black/80 border border-white/10 p-3 rounded-lg text-[9.5px] text-slate-350 space-y-1.5 backdrop-blur-md z-20 pointer-events-none hidden md:block">
+          <div id="combat-controls-panel" className="absolute top-14 left-4 bg-black/80 border border-white/10 p-3 rounded-lg text-[9.5px] text-slate-300 space-y-1.5 backdrop-blur-md z-20 pointer-events-none hidden md:block">
           <div className="font-black text-amber-400 uppercase tracking-widest border-b border-white/10 pb-1 font-display">DIAGNOSTICS MATRIX</div>
           <div className="flex items-center gap-2 justify-between">
             <span>Movement Vector:</span>
-            <span className="bg-white/10 px-1 py-0.2 rounded font-black text-slate-105 font-mono">WASD</span>
+            <span className="bg-white/10 px-1 py-0.2 rounded font-black text-slate-100 font-mono">WASD</span>
           </div>
           <div className="flex items-center gap-2 justify-between">
             <span>Mouse Target:</span>
@@ -6516,203 +6436,122 @@ export default function CombatArena({
           </div>
           <div className="flex items-center gap-2 justify-between">
             <span>Switch Hero:</span>
-            <span className="bg-white/10 px-1 py-0.2 rounded font-black text-slate-205 font-mono">1-4</span>
+            <span className="bg-white/10 px-1 py-0.2 rounded font-black text-slate-200 font-mono">1-4</span>
           </div>
         </div>
           )}
           </>
         )}
 
-        {/* START BATTLE OVERLAY */}
-        <AnimatePresence>
-          {!battleStarted && (
-            <div className="absolute inset-0 bg-slate-950/85 backdrop-blur-md flex items-center justify-center z-50 p-4">
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95, y: 15 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95, y: -15 }}
-                transition={{ duration: 0.22 }}
-                className="bg-[#0b0f19]/90 border border-indigo-500/30 rounded-2xl p-4 md:p-8 max-w-md w-full text-center space-y-3 md:space-y-6 shadow-[0_15px_40px_rgba(0,0,0,0.7)] relative max-h-[95vh] overflow-y-auto"
-                id="arena_deploy_overlay"
-              >
-                <div className="w-10 h-10 md:w-16 md:h-16 rounded-full bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center mx-auto shadow-[0_0_20px_rgba(99,102,241,0.2)] animate-pulse">
-                  <Swords className="w-5 h-5 md:w-8 md:h-8 text-indigo-400" />
+        {(!battleStarted || isPaused) && (
+          <div className="battle-briefing" data-paused={isPaused} style={venueArt ? {
+            backgroundImage: `linear-gradient(90deg, rgba(3,7,16,.72), rgba(3,7,16,.42)), url("${venueArt.src}")`,
+            backgroundPosition: isMobile ? venueArt.mobilePosition : venueArt.desktopPosition
+          } : undefined}>
+            <section className="battle-briefing__body" id={isPaused ? 'arena_pause_overlay' : 'arena_deploy_overlay'}
+              aria-labelledby="battle-state-title">
+              <div className="battle-roster">
+                <div className="battle-label">
+                  {isPaused ? <Pause /> : <Swords />}
+                  {isPaused ? sessionPresentation.pauseLabel : sessionPresentation.deploymentLabel}
                 </div>
-                <div className="space-y-1">
-                  <h3 className="text-base md:text-xl font-black text-slate-100 font-display tracking-widest uppercase">
-                    READY TO DEPLOY
-                  </h3>
-                  <p className="text-[10px] md:text-xs text-slate-400 font-mono uppercase tracking-wide">
-                    {sessionPresentation.deploymentLabel}
-                  </p>
-                </div>
-                
-                <div className="bg-black/45 border border-white/5 p-3 md:p-4 rounded-xl space-y-2 md:space-y-3">
-                  <span className="text-[9px] md:text-[9.5px] text-slate-500 uppercase block font-black text-left font-mono border-b border-white/5 pb-1">Deploying Strike Team:</span>
-                  <div className="grid grid-cols-2 gap-2 text-left">
-                    {combatParty.map((c) => {
-                      const badgeColor = getElementColorHex(c.element);
-                      return (
-                      <div key={c.id} className="flex items-center gap-1.5 text-[10px] md:text-xs text-slate-200 min-w-0">
-                        <PortraitEffectFrame
-                          characterId={c.id}
-                          element={c.element}
-                          unlockedPortraits={characterPortraits}
-                          className="w-6 h-6 rounded-lg border flex items-center justify-center text-[8px] font-black font-mono shrink-0"
-                        >
-                          <span style={{ color: badgeColor }}>
-                          {getElementBadgeText(c.element)}
-                          </span>
+                <h3 id="battle-state-title">{isPaused ? t('paused', language) : 'READY TO DEPLOY'}</h3>
+                {(storyMode || dungeonMode) && <p className="battle-location">{encounter}</p>}
+                {isPaused && !storyMode && !dungeonMode && <p className="battle-location">{t('score', language)}: {gameScore}</p>}
+                <ul>
+                  {combatParty.map((member, index) => {
+                    const hp = Math.max(0, Math.ceil(member.currentHp));
+                    const color = getElementColorHex(member.element);
+                    return (
+                      <li key={member.id} aria-current={index === activePartyIndex} data-down={hp <= 0}>
+                        <PortraitEffectFrame characterId={member.id} element={member.element} unlockedPortraits={characterPortraits}
+                          className="battle-icon">
+                          <ElementSigil element={member.element} className="size-5" />
                         </PortraitEffectFrame>
-                        <span className="truncate max-w-[100px] md:max-w-[120px] font-bold uppercase tracking-tight text-slate-200">{c.name}</span>
-                        <span className="font-mono text-[8px] md:text-[9px] text-slate-500">LV.{c.level}</span>
-                      </div>
-                      );
-                    })}
-                  </div>
+                        <div>
+                          <strong style={{ color }}>{member.name.split(' ')[0]}</strong>
+                          <span>{hp > 0 ? `Lv. ${member.level}` : 'Down'}</span>
+                          <div className="battle-meter"><span className="bg-emerald-400" style={{ width: `${hp * 100 / member.maxHp}%` }} /></div>
+                          <div className="battle-health">{hp} HP <b><Sparkles />{energyPercent(member)}%</b></div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {!hasLivingParty && <p role="alert">Select a hero in Party Setup before entering combat.</p>}
+                <div className="battle-perks">
+                  {activeResonances.map(res => <span key={res.key} title={res.desc}><Sparkles />{res.name}</span>)}
+                  {dungeonMode && dungeonBuffs.map((buff, index) => <span key={index}>{buff}</span>)}
                 </div>
-
-                {!storyMode && !dungeonMode && (
-                  <div className="bg-black/45 border border-white/5 p-3 rounded-xl space-y-2">
-                    <span className="text-[9px] text-slate-500 uppercase block font-black text-left font-mono border-b border-white/5 pb-1">Select Battle Mode:</span>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => {
+              </div>
+              <div className="battle-orders">
+                {!battleStarted && (
+                  <>
+                    {!storyMode && !dungeonMode && (
+                      <div className="battle-select" role="group" aria-label="Battle mode">
+                        <button type="button" aria-pressed={!isArtifactGrindMode} onClick={() => {
                           setIsArtifactGrindMode(false);
                           AetheriaAudioEngine.playClick();
-                        }}
-                        className={`flex-1 py-2 text-xs font-black rounded-lg border transition-all ${
-                          !isArtifactGrindMode 
-                            ? 'bg-indigo-650 border-indigo-400 text-white shadow-md'
-                            : 'bg-slate-900/40 border-white/5 text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        Endless Arena
-                      </button>
-                      <button
-                        onClick={() => {
+                        }}>
+                          <Swords />Endless Arena
+                        </button>
+                        <button type="button" aria-pressed={isArtifactGrindMode} onClick={() => {
                           setIsArtifactGrindMode(true);
                           AetheriaAudioEngine.playClick();
-                        }}
-                        className={`flex-1 py-2 text-xs font-black rounded-lg border transition-all ${
-                          isArtifactGrindMode 
-                            ? 'bg-amber-500 border-amber-400 text-slate-950 shadow-md shadow-amber-500/25 font-black'
-                            : 'bg-slate-900/40 border-white/5 text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        Artifact Grind
-                      </button>
-                    </div>
-                    <p className="text-[9px] text-slate-400 text-left leading-relaxed font-mono lowercase">
-                      {isArtifactGrindMode 
-                        ? "📦 Drop random Blue/Purple/Gold artifacts each wave clear. Boss encounters emerge at wave 10. Perfect for farming gear sets!"
-                        : "🏆 Traditional score-chase mode. Defeat mobs and bosses to secure raw Aether Gems and character leveling materials."}
+                        }}>
+                          <Layers />Artifact Grind
+                        </button>
+                      </div>
+                    )}
+                    <p aria-live="polite">
+                      {storyMode ? 'Defeat all enemies. Clear time starts after the countdown.'
+                        : dungeonMode ? 'Clear the room. Surviving heroes carry their HP into the next room.'
+                        : isArtifactGrindMode ? 'One artifact per wave cleared. A boss arrives every 10 waves.'
+                        : 'Earn Gems, Mora and Hero’s Wit. Face a boss every 5 waves.'}
                     </p>
-                  </div>
-                )}
-
-                <div className="flex flex-col gap-2 md:gap-2.5">
-                  <button
-                    onClick={() => {
+                    <button type="button" className="battle-primary" disabled={!hasLivingParty} onClick={() => {
                       AetheriaAudioEngine.playClick();
                       setBattleStarted(true);
                       startCountdown(() => {
                         battleStartTimeRef.current = Date.now();
                       });
-                    }}
-                    className="w-full p-2.5 md:p-4 bg-indigo-650 hover:bg-indigo-550 active:scale-95 text-xs rounded-xl font-black uppercase tracking-widest shadow-[0_0_20px_rgba(99,102,241,0.3)] transition-all cursor-pointer text-white"
-                  >
-                    ⚔️ START BATTLE ⚔️
-                  </button>
-                  {onExitToWiki && (
-                    <button
-                      onClick={() => { AetheriaAudioEngine.playClick(); onExitToWiki(); }}
-                      className="w-full p-2 md:p-2.5 bg-slate-900/60 hover:bg-slate-800 border border-white/10 text-slate-450 hover:text-white text-[9px] md:text-[10px] rounded-lg font-black uppercase tracking-widest cursor-pointer transition-all"
-                    >
-                      Abort and Exit
+                    }}>
+                      <Play /> START BATTLE
                     </button>
-                  )}
-                </div>
-              </motion.div>
-            </div>
-          )}
-        </AnimatePresence>
-
-        {/* ACTIVE PAUSE SCREEN MODAL OVERLAY */}
-        {isPaused && (
-          <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4">
-            <div className="bg-slate-900 border border-white/10 rounded-xl p-4 sm:p-6 max-w-sm w-full max-h-[calc(100dvh-1.5rem)] overflow-y-auto text-center space-y-4 sm:space-y-5 shadow-2xl">
-              <h3 className="text-lg font-black text-slate-100 font-display tracking-widest uppercase flex items-center justify-center gap-2">
-                <Pause className="w-5 h-5 text-red-500" /> {t('paused', language)}
-              </h3>
-              <p className="text-slate-400 text-xs uppercase font-mono">
-                {sessionPresentation.pauseLabel}{!storyMode && !dungeonMode && ` • ${t('score', language)}: ${gameScore}`}
-              </p>
-              
-              <div className="border border-white/5 bg-black/30 p-3 rounded-lg text-left text-[10px] text-slate-400 space-y-1 font-mono">
-                <div>💥 REACTIONS TRIGGERED: <b className="text-white">AVAILABLE</b></div>
-                <div>⚔️ SHARDS COLLECTIBLE: <b className="text-cyan-400">GEO REACTIONS</b></div>
-              </div>
-
-              <div className="flex flex-col gap-2 relative">
-                <button
-                  onClick={() => {
-                    AetheriaAudioEngine.playClick();
-                    setIsPaused(false);
-                    startCountdown(() => {});
-                  }}
-                  className="w-full p-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs rounded-lg font-black uppercase tracking-wider cursor-pointer"
-                >
-                  {t('resume', language)}
-                </button>
-                <button
-                  onClick={() => {
-                    AetheriaAudioEngine.playClick();
-                    setPendingAction('restart');
-                  }}
-                  className="w-full p-2.5 bg-black/45 hover:bg-black/75 border border-white/10 text-slate-200 text-xs rounded-lg font-black uppercase tracking-wider cursor-pointer"
-                >
-                  🔄 {storyMode ? 'RETRY STAGE' : dungeonMode ? 'RETRY ROOM' : t('restart_wave_1', language)}
-                </button>
-                <button
-                  onClick={() => {
-                    AetheriaAudioEngine.playClick();
-                    setPendingAction('end_run');
-                  }}
-                  className="w-full p-2.5 bg-red-950/20 hover:bg-red-900/30 border border-red-500/20 text-red-400 text-xs rounded-lg font-black uppercase tracking-wider cursor-pointer flex items-center justify-center gap-1.5"
-                >
-                  💀 {t('end_run', language)}
-                </button>
-                {onExitToWiki && (
-                  <button
-                    onClick={() => {
+                    {onExitToWiki && <button type="button" onClick={() => { AetheriaAudioEngine.playClick(); onExitToWiki(); }}>
+                      {storyMode ? <BookOpen /> : <Home />}{storyMode ? t('exit_to_story', language) : t('exit_to_home', language)}
+                    </button>}
+                  </>
+                )}
+                {isPaused && !pendingAction && (
+                  <>
+                    <button type="button" className="battle-primary" onClick={togglePause} autoFocus>
+                      <Play /> {t('resume', language)}
+                    </button>
+                    <button type="button" onClick={() => {
+                      AetheriaAudioEngine.playClick();
+                      setPendingAction('restart');
+                    }}>
+                      <RefreshCcw />{storyMode ? 'RETRY STAGE' : dungeonMode ? 'RETRY ROOM' : t('restart_wave_1', language)}
+                    </button>
+                    {onExitToWiki && <button type="button" onClick={() => {
                       AetheriaAudioEngine.playClick();
                       setPendingAction('wiki');
-                    }}
-                    className="w-full p-2.5 bg-sky-955/20 hover:bg-sky-600/30 border border-sky-500/20 text-sky-400 text-xs rounded-lg font-black uppercase tracking-wider cursor-pointer flex items-center justify-center gap-1.5"
-                  >
-                    {storyMode ? (
-                      <>
-                        <BookOpen className="w-3.5 h-3.5" /> {t('exit_to_story', language)}
-                      </>
-                    ) : (
-                      <>
-                        <Home className="w-3.5 h-3.5" /> {t('exit_to_home', language)}
-                      </>
-                    )}
-                  </button>
+                    }}>
+                      {storyMode ? <BookOpen /> : <Home />}{storyMode ? t('exit_to_story', language) : t('exit_to_home', language)}
+                    </button>}
+                    <button type="button" className="battle-danger" onClick={() => {
+                      AetheriaAudioEngine.playClick();
+                      setPendingAction('end_run');
+                    }}>
+                      <X /> {t('end_run', language)}
+                    </button>
+                  </>
                 )}
-
                 {pendingAction && (
-                  <div className="absolute inset-[-1.5rem] bg-slate-950/95 backdrop-blur-sm rounded-xl p-4 flex flex-col justify-center items-center space-y-4 z-30">
-                    <div className="w-10 h-10 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center">
-                      <HelpCircle className="w-5 h-5 text-amber-400 animate-pulse" />
-                    </div>
-                    <div className="space-y-1">
-                      <h4 className="text-xs font-black text-amber-400 uppercase tracking-widest">
-                        {t('misclick_notice', language)}
-                      </h4>
-                      <p className="text-[10px] text-slate-300 max-w-[200px] leading-relaxed">
+                  <div className="battle-confirm" role="alertdialog" aria-labelledby="battle-confirm-title" aria-describedby="battle-confirm-detail">
+                    <h4 id="battle-confirm-title">{t('misclick_notice', language)}</h4>
+                    <p id="battle-confirm-detail">
                         {pendingAction === 'restart' && (
                           storyMode
                             ? 'Restart this stage from the beginning.'
@@ -6723,9 +6562,8 @@ export default function CombatArena({
                         {pendingAction === 'end_run' && t('notice_end_run', language)}
                         {pendingAction === 'home' && t('notice_home', language)}
                         {pendingAction === 'wiki' && (storyMode ? t('notice_exit_to_story', language) : t('notice_exit_to_home', language))}
-                      </p>
-                    </div>
-                    <div className="flex gap-2 w-full max-w-[220px]">
+                    </p>
+                    <div>
                       <button
                         onClick={() => {
                           AetheriaAudioEngine.playClick();
@@ -6735,6 +6573,11 @@ export default function CombatArena({
                             setIsPaused(false);
                             handleRestartCombat();
                           } else if (act === 'end_run') {
+                            castTimeline.clear();
+                            setActiveUltCutscene(null);
+                            setSpecialUltPresentation(null);
+                            setIsUltCutsceneActive(false);
+                            AetheriaAudioEngine.stopSpecialUltimateTheme();
                             setIsPaused(false);
                             resetCombatPolishState(true);
                             updatePartyEffects(clearPartyEffects(partyEffectsRef.current));
@@ -6756,136 +6599,78 @@ export default function CombatArena({
                             onExitToWiki?.();
                           }
                         }}
-                        className="flex-1 py-1.5 bg-red-650 hover:bg-red-600 text-white text-[10px] rounded font-black uppercase tracking-wider cursor-pointer active:scale-95 transition-transform"
+                        className="battle-danger"
                       >
                         {t('confirm', language)}
                       </button>
-                      <button
-                        onClick={() => {
-                          AetheriaAudioEngine.playClick();
-                          setPendingAction(null);
-                        }}
-                        className="flex-1 py-1.5 bg-slate-800 hover:bg-slate-750 text-slate-200 text-[10px] rounded font-black uppercase tracking-wider cursor-pointer active:scale-95 transition-transform"
-                      >
-                        {t('cancel', language)}
-                      </button>
+                      <button type="button" autoFocus onClick={() => {
+                        AetheriaAudioEngine.playClick();
+                        setPendingAction(null);
+                      }}>{t('cancel', language)}</button>
                     </div>
                   </div>
                 )}
               </div>
-            </div>
+            </section>
           </div>
         )}
 
         {/* HARD GAME OVER FATAL SCREEN OVERLAY */}
         {isGameOver && (
-          <div className="absolute inset-0 bg-[#3f0000]/80 backdrop-blur-md flex items-center justify-center z-50">
-            <div className="bg-black/90 border-2 border-red-500 rounded-xl p-6 md:p-8 max-w-md w-full text-center space-y-6 shadow-[0_0_50px_rgba(239,68,68,0.4)] max-h-[90vh] overflow-y-auto scrollbar-none">
-              <h3 className="text-2xl font-black text-rose-500 font-display tracking-wider uppercase">
-                💀 PARTY DEFEATED 💀
-              </h3>
-              <p className="text-slate-350 text-xs">
-                All frontline elemental combatants have fallen. The rift structures collapsed.
-              </p>
-              
-              <div className={`grid ${storyMode || dungeonMode ? 'grid-cols-1' : 'grid-cols-2'} gap-4 border border-white/10 bg-black/50 p-4 rounded-lg font-mono`}>
-                <div className="text-left text-[11px] text-slate-400">
-                  {sessionPresentation.resultLabel}: <div className="text-lg font-black text-white">{sessionPresentation.progressLabel}</div>
-                </div>
-                {!storyMode && !dungeonMode && (
-                  <div className="text-left text-[11px] text-slate-400">
-                    COMBAT SCORE: <div className="text-lg font-black text-yellow-500">{gameScore} pts</div>
-                  </div>
-                )}
+          <div className="battle-defeat" role="dialog" aria-modal="true" aria-labelledby="battle-end-title">
+            <section>
+              <div className="battle-end__summary">
+                <small>{sessionPresentation.eyebrow}</small>
+                <h3 id="battle-end-title">{t('game_over', language)}</h3>
+                <p>{sessionPresentation.progressLabel}</p>
+                {storyMode ? <strong>{encounter}</strong>
+                  : !dungeonMode && <strong>{t('score', language)}: {gameScore.toLocaleString()}</strong>}
               </div>
-
-              {isArtifactGrindMode && (
-                <div className="border border-white/10 bg-black/50 p-4 rounded-lg text-left space-y-2">
-                  <div className="text-[10px] text-slate-450 uppercase font-mono font-bold text-slate-450">Dropped Artifacts Summary ({droppedArtifacts.length}):</div>
-                  {droppedArtifacts.length > 0 ? (
-                    <div className="space-y-1.5 max-h-[140px] overflow-y-auto pr-1">
-                      {droppedArtifacts.map((art, idx) => (
-                        <div key={idx} className="flex justify-between items-center text-[10px] bg-white/5 px-2 py-1 rounded border border-white/5">
-                          <span className="font-bold text-slate-200 truncate max-w-[190px]">{art.name}</span>
-                          <span className={`text-[8.5px] font-black uppercase px-1 py-0.2 rounded font-mono font-bold ${
-                            art.rarity === 5 ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' :
-                            art.rarity === 4 ? 'bg-purple-500/10 text-purple-400 border border-purple-500/20' :
-                            'bg-blue-500/10 text-blue-400 border border-blue-500/20'
-                          }`}>
-                            {art.rarity === 5 ? 'Gold' : art.rarity === 4 ? 'Purple' : 'Blue'}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="text-[10px] text-slate-500 italic py-2 text-center uppercase">
-                      No artifacts secured during this battle.
-                    </div>
-                  )}
-                </div>
+              {droppedArtifacts.length > 0 && (
+                <details className="battle-end__loot" open={!isMobile}>
+                  <summary>Artifacts collected ({droppedArtifacts.length})</summary>
+                  <ul tabIndex={0} aria-label="Artifacts collected">
+                    {droppedArtifacts.map(art => (
+                      <li key={art.id} data-rarity={art.rarity}>
+                        <ArtifactSlotIcon slot={art.slot} />
+                        <span>{art.name}</span>
+                        <b>{art.rarity}<Star fill="currentColor" aria-label="stars" /></b>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               )}
-
-              <div className="flex flex-col gap-2">
-                {storyMode ? (
-                  <>
-                    <button
-                      onClick={handleRestartCombat}
-                      className="w-full p-3 bg-red-600 hover:bg-red-500 text-white font-black text-xs uppercase tracking-widest rounded-lg cursor-pointer shadow-lg shadow-red-950/50"
-                    >
-                      📥 Retry Stage
-                    </button>
-                    <button
-                      onClick={() => {
-                        AetheriaAudioEngine.playClick();
-                        if (onStoryBattleEnd) {
-                          onStoryBattleEnd(false, { stars: 0, hp: {}, ult: {}, duration: 0, deaths: 0 });
-                        }
-                      }}
-                      className="w-full p-2.5 bg-[#0b0f19] hover:bg-slate-900 border border-white/10 text-slate-400 text-xs rounded-lg font-black uppercase tracking-wider cursor-pointer"
-                    >
-                      Return to Campaign Map
-                    </button>
-                  </>
-                ) : dungeonMode ? (
-                  <button
-                    onClick={() => {
-                      AetheriaAudioEngine.playClick();
-                      if (onDungeonBattleEnd) {
-                        onDungeonBattleEnd(false, {}, {});
-                      }
-                    }}
-                    className="w-full p-3 bg-red-700 hover:bg-red-600 text-white font-black text-xs uppercase tracking-widest rounded-lg cursor-pointer"
-                  >
-                    ❌ EXIT RUINS (Run Defeated)
+              <div className="battle-end__actions">
+                {!dungeonMode && (
+                  <button type="button" autoFocus onClick={handleRestartCombat}>
+                    <RefreshCcw /> {storyMode ? 'Retry stage' : t('restart_wave_1', language)}
                   </button>
-                ) : (
-                  <>
-                    <button
-                      onClick={handleRestartCombat}
-                      className="w-full p-3 bg-red-600 hover:bg-red-700 text-white font-black text-xs uppercase tracking-widest rounded-lg cursor-pointer shadow-lg shadow-red-950/50"
-                    >
-                      📥 Renew Matrix & Try Again
-                    </button>
-                    {(onExitToWiki || onBackToMenu) && (
-                      <button
-                        onClick={() => {
-                          AetheriaAudioEngine.playClick();
-                          updatePartyEffects(clearPartyEffects(partyEffectsRef.current));
-                          if (onExitToWiki) {
-                            onExitToWiki();
-                          } else {
-                            onBackToMenu?.();
-                          }
-                        }}
-                        className="w-full p-2.5 bg-[#0b0f19] hover:bg-slate-900 border border-white/10 text-slate-400 text-xs rounded-lg font-black uppercase tracking-wider cursor-pointer"
-                      >
-                        {storyMode ? t('exit_to_story', language) : t('exit_to_home', language)}
-                      </button>
-                    )}
-                  </>
+                )}
+                {storyMode ? (
+                  <button type="button" onClick={() => {
+                    AetheriaAudioEngine.playClick();
+                    onStoryBattleEnd?.(false, { stars: 0, hp: {}, ult: {}, duration: 0, deaths: 0 });
+                  }}>
+                    <BookOpen />{t('exit_to_story', language)}
+                  </button>
+                ) : dungeonMode ? (
+                  <button type="button" autoFocus onClick={() => {
+                    AetheriaAudioEngine.playClick();
+                    onDungeonBattleEnd?.(false, {}, {});
+                  }}>
+                    <Home />Exit Ruins
+                  </button>
+                ) : (onExitToWiki || onBackToMenu) && (
+                  <button type="button" onClick={() => {
+                    AetheriaAudioEngine.playClick();
+                    updatePartyEffects(clearPartyEffects(partyEffectsRef.current));
+                    (onExitToWiki ?? onBackToMenu)?.();
+                  }}>
+                    <Home />{t('exit_to_home', language)}
+                  </button>
                 )}
               </div>
-            </div>
+            </section>
           </div>
         )}
 
@@ -6907,216 +6692,14 @@ export default function CombatArena({
           )}
         </AnimatePresence>
 
-        {/* Ultimate Cutscene Overlay */}
-        <AnimatePresence>
-          {isUltCutsceneActive && activeUltCutscene && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-slate-950/80 z-50 flex items-center justify-center pointer-events-none select-none"
-            >
-              {/* Sliding Colored Element Background Panel */}
-              <motion.div
-                initial={{ width: 0, opacity: 0 }}
-                animate={{ width: '100%', opacity: 1 }}
-                exit={{ width: 0, opacity: 0 }}
-                transition={{ type: 'spring', damping: 20, stiffness: 100 }}
-                className={`absolute h-[180px] md:h-[220px] bg-gradient-to-r ${
-                  activeUltCutscene.element === 'Pyro'
-                    ? 'from-red-600/90 via-amber-500/80 to-transparent'
-                    : activeUltCutscene.element === 'Hydro'
-                      ? 'from-blue-600/90 via-cyan-500/80 to-transparent'
-                      : activeUltCutscene.element === 'Electro'
-                        ? 'from-purple-600/90 via-fuchsia-500/80 to-transparent'
-                        : activeUltCutscene.element === 'Anemo'
-                          ? 'from-teal-600/90 via-emerald-400/80 to-transparent'
-                          : activeUltCutscene.element === 'Cryo'
-                            ? 'from-sky-500/90 via-blue-400/80 to-transparent'
-                            : activeUltCutscene.element === 'Geo'
-                              ? 'from-amber-600/90 via-yellow-500/80 to-transparent'
-                              : 'from-green-600/90 via-lime-500/80 to-transparent'
-                } border-y-2 border-white/20 flex items-center px-8 md:px-24 justify-between overflow-hidden w-full`}
-              >
-                <div className="absolute right-10 opacity-10 text-white text-8xl md:text-9xl font-black uppercase tracking-tighter select-none">
-                  {activeUltCutscene.element}
-                </div>
+        {isUltCutsceneActive && !isPaused && countdownValue === null && (
+          specialUltPresentation
+            ? <ResonanceCutIn scene={specialUltPresentation} moving={motionIntensity > 0} />
+            : activeUltCutscene && <BurstCutIn hero={activeUltCutscene} moving={motionIntensity > 0} />
+        )}
 
-                <div className="flex flex-col gap-1.5 md:gap-3 z-10 text-left">
-                  <motion.div
-                    initial={{ x: -100, opacity: 0 }}
-                    animate={{ x: 0, opacity: 1 }}
-                    transition={{ delay: 0.1, duration: 0.3 }}
-                    className="flex items-center gap-2"
-                  >
-                    <span className={`px-2 py-0.5 rounded text-[10px] md:text-xs font-black uppercase tracking-wider text-slate-950 ${
-                      activeUltCutscene.element === 'Pyro' ? 'bg-red-400' :
-                      activeUltCutscene.element === 'Hydro' ? 'bg-blue-400' :
-                      activeUltCutscene.element === 'Electro' ? 'bg-purple-400' :
-                      activeUltCutscene.element === 'Anemo' ? 'bg-teal-400' :
-                      activeUltCutscene.element === 'Cryo' ? 'bg-sky-400' :
-                      activeUltCutscene.element === 'Geo' ? 'bg-amber-400' : 'bg-green-400'
-                    }`}>
-                      {activeUltCutscene.element}
-                    </span>
-                    <span className="text-white/60 font-mono text-[10px] md:text-xs tracking-widest uppercase">Ultimate Activation</span>
-                  </motion.div>
-
-                  <motion.h1
-                    initial={{ x: -100, opacity: 0 }}
-                    animate={{ x: 0, opacity: 1 }}
-                    transition={{ delay: 0.15, duration: 0.35 }}
-                    className="text-3xl md:text-5xl font-black text-white uppercase tracking-tight font-display drop-shadow-md"
-                  >
-                    {activeUltCutscene.name}
-                  </motion.h1>
-
-                  <motion.p
-                    initial={{ x: -100, opacity: 0 }}
-                    animate={{ x: 0, opacity: 1 }}
-                    transition={{ delay: 0.2, duration: 0.4 }}
-                    className="text-amber-300 font-black font-mono text-sm md:text-lg uppercase tracking-wider"
-                  >
-                    ✦ {activeUltCutscene.skills?.ultimate?.name} ✦
-                  </motion.p>
-                </div>
-
-                <motion.div
-                  initial={{ scale: 0, rotate: -45, opacity: 0 }}
-                  animate={{ scale: 1, rotate: 0, opacity: 0.85 }}
-                  transition={{ delay: 0.1, type: 'spring', damping: 15 }}
-                  className={`w-24 h-24 md:w-36 md:h-36 rounded-full border border-white/20 flex items-center justify-center shadow-2xl relative bg-black/40 shrink-0 ${
-                    activeUltCutscene.element === 'Pyro' ? 'shadow-red-500/20' :
-                    activeUltCutscene.element === 'Hydro' ? 'shadow-blue-500/20' :
-                    activeUltCutscene.element === 'Electro' ? 'shadow-purple-500/20' :
-                    activeUltCutscene.element === 'Anemo' ? 'shadow-teal-500/20' :
-                    activeUltCutscene.element === 'Cryo' ? 'shadow-sky-500/20' :
-                    activeUltCutscene.element === 'Geo' ? 'shadow-amber-500/20' : 'shadow-green-500/20'
-                  }`}
-                >
-                  <Sparkles className={`w-12 h-12 md:w-16 md:h-16 ${
-                    activeUltCutscene.element === 'Pyro' ? 'text-red-400 animate-pulse' :
-                    activeUltCutscene.element === 'Hydro' ? 'text-blue-400 animate-pulse' :
-                    activeUltCutscene.element === 'Electro' ? 'text-purple-400 animate-pulse' :
-                    activeUltCutscene.element === 'Anemo' ? 'text-teal-400 animate-pulse' :
-                    activeUltCutscene.element === 'Cryo' ? 'text-sky-400 animate-pulse' :
-                    activeUltCutscene.element === 'Geo' ? 'text-amber-400 animate-pulse' : 'text-green-400 animate-pulse'
-                  }`} />
-                </motion.div>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Special Ultimate Cutscene Overlay */}
-        <AnimatePresence>
-          {specialUltPresentation && (() => {
-            const combo = specialUltPresentation.combo;
-            const dialogueLine = combo.dialogue[specialUltPresentation.dialogueIndex] || combo.dialogue[0];
-            const dialogueCharacter = PLAYABLE_CHARACTERS.find(c => c.id === dialogueLine.characterId);
-            const dialogueColor = dialogueCharacter ? getElementColorHex(dialogueCharacter.element) : '#fef3c7';
-            const isVapor = combo.style === 'vapor';
-            return (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="absolute inset-0 z-[65] pointer-events-none select-none overflow-hidden bg-slate-950/90 flex items-center justify-center"
-              >
-                <div className={`absolute inset-0 ${
-                  isVapor
-                    ? 'bg-[radial-gradient(circle_at_center,rgba(251,146,60,0.32),transparent_48%),radial-gradient(circle_at_70%_35%,rgba(34,211,238,0.25),transparent_35%)]'
-                    : 'bg-[radial-gradient(circle_at_center,rgba(168,85,247,0.32),transparent_48%),radial-gradient(circle_at_30%_70%,rgba(34,197,94,0.25),transparent_35%)]'
-                }`} />
-
-                <motion.div
-                  initial={{ scale: 0.7, opacity: 0 }}
-                  animate={{ scale: specialUltPresentation.phase === 'impact' ? 1.16 : 1, opacity: 1 }}
-                  transition={{ duration: 0.32 }}
-                  className={`absolute w-[420px] h-[420px] md:w-[620px] md:h-[620px] rounded-full border ${
-                    isVapor ? 'border-orange-300/25 shadow-[0_0_100px_rgba(251,146,60,0.35)]' : 'border-purple-300/25 shadow-[0_0_100px_rgba(168,85,247,0.35)]'
-                  }`}
-                />
-
-                <motion.div
-                  key={`${combo.id}-${specialUltPresentation.phase}-${specialUltPresentation.dialogueIndex}`}
-                  initial={{ y: 22, scale: 0.96, opacity: 0 }}
-                  animate={{ y: 0, scale: 1, opacity: 1 }}
-                  exit={{ y: -22, opacity: 0 }}
-                  transition={{ duration: 0.28 }}
-                  className="relative z-10 w-[min(92vw,760px)] px-5 text-center"
-                >
-                  {specialUltPresentation.phase === 'dialogue' && (
-                    <div className="mx-auto rounded-2xl border border-white/15 bg-black/55 px-6 py-5 md:px-10 md:py-8 shadow-[0_0_45px_rgba(255,255,255,0.08)] backdrop-blur-md">
-                      <p
-                        className="text-lg md:text-3xl font-black font-mono uppercase tracking-[0.22em] drop-shadow-[0_0_18px_rgba(255,255,255,0.18)]"
-                        style={{ color: dialogueColor }}
-                      >
-                        {dialogueLine.speaker}
-                      </p>
-                      <p className="mt-3 text-3xl md:text-6xl font-black text-white font-display uppercase tracking-wide drop-shadow-[0_0_22px_rgba(255,255,255,0.28)]">
-                        "{dialogueLine.line}"
-                      </p>
-                    </div>
-                  )}
-
-                  {specialUltPresentation.phase === 'name' && (
-                    <div className="space-y-4">
-                      <div className={`mx-auto inline-flex items-center gap-2 rounded-full px-4 py-2 text-[10px] md:text-xs font-black uppercase tracking-[0.28em] border ${
-                        isVapor ? 'border-orange-300/50 bg-orange-500/15 text-orange-200' : 'border-purple-300/50 bg-purple-500/15 text-purple-200'
-                      }`}>
-                        <Sparkles className="w-4 h-4 animate-pulse" />
-                        Special Ultimate
-                      </div>
-                      <h1 className={`text-4xl md:text-8xl font-black font-display uppercase tracking-tight ${
-                        isVapor ? 'text-orange-100 drop-shadow-[0_0_35px_rgba(251,146,60,0.85)]' : 'text-purple-100 drop-shadow-[0_0_35px_rgba(168,85,247,0.85)]'
-                      }`}>
-                        {combo.name}
-                      </h1>
-                    </div>
-                  )}
-
-                  {specialUltPresentation.phase === 'impact' && (
-                    <div className="space-y-4">
-                      <h1 className={`text-4xl md:text-8xl font-black font-display uppercase tracking-tight animate-pulse ${
-                        isVapor ? 'text-cyan-100 drop-shadow-[0_0_38px_rgba(34,211,238,0.95)]' : 'text-emerald-100 drop-shadow-[0_0_38px_rgba(34,197,94,0.95)]'
-                      }`}>
-                        {combo.impactText}
-                      </h1>
-                      <p className="text-[11px] md:text-sm font-black font-mono uppercase tracking-[0.3em] text-white/70">
-                        Full Arena Impact
-                      </p>
-                    </div>
-                  )}
-                </motion.div>
-              </motion.div>
-            );
-          })()}
-        </AnimatePresence>
-
-        {/* Boss HP Phase Arena Hazard warning overlay */}
-        {bossHp !== null && bossHp > 0 && bossPhase >= 2 && (
-          <div className="absolute inset-0 pointer-events-none z-30 flex flex-col justify-between p-4">
-            {/* Flashing Alert Banner */}
-            <div className="flex justify-center w-full mt-24">
-              {bossPhase === 2 ? (
-                <div className="bg-amber-500/90 text-slate-950 font-black px-4 py-2 rounded-full border border-amber-300 shadow-lg text-[10px] md:text-xs uppercase tracking-widest animate-pulse flex items-center gap-1.5 pointer-events-auto">
-                  <span>⚠️ WARNING: boss stage-wide hazards active ⚠️</span>
-                </div>
-              ) : (
-                <div className="bg-red-600/95 text-white font-black px-5 py-2.5 rounded-full border border-red-400 shadow-xl text-xs md:text-sm uppercase tracking-widest animate-bounce flex items-center gap-2 pointer-events-auto">
-                  <span>🚨 CRITICAL DANGER: APOCALYPSE STAGE HAREZARDS ACTIVE 🚨</span>
-                </div>
-              )}
-            </div>
-
-            {/* Screen edge vignette border */}
-            {bossPhase === 2 ? (
-              <div className="absolute inset-0 border-[8px] md:border-[16px] border-amber-500/20 shadow-[inset_0_0_50px_rgba(245,158,11,0.25)] pointer-events-none" style={{ boxSizing: 'border-box' }} />
-            ) : (
-              <div className="absolute inset-0 border-[10px] md:border-[20px] border-red-600/35 shadow-[inset_0_0_80px_rgba(220,38,38,0.45)] animate-pulse pointer-events-none" style={{ boxSizing: 'border-box' }} />
-            )}
-          </div>
+        {bossHp !== null && bossHp > 0 && bossPhase > 1 && canPlay && (
+          <div aria-hidden="true" className="battle-phase-edge" data-phase={bossPhase} />
         )}
 
         {/* Game Canvas */}
@@ -7124,237 +6707,122 @@ export default function CombatArena({
           ref={canvasRef} 
           width={dimensions.width} 
           height={dimensions.height}
-          className="w-full flex-1 touch-none cursor-crosshair block bg-[#02050c]"
+          className="absolute inset-0 w-full h-full touch-none cursor-crosshair block bg-[#02050c]"
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={handleCanvasPointerMove}
         />
-
-        {partyEffectsRef.current.shield && partyEffectsRef.current.shield.currentHp > 0 && (
-          <div className="absolute left-1/2 top-[4.5rem] z-40 -translate-x-1/2 rounded-md border border-emerald-400/40 bg-emerald-950/85 px-3 py-1.5 text-center shadow-[0_0_18px_rgba(74,222,128,0.2)] pointer-events-none">
-            <div className="text-[9px] font-black uppercase tracking-[0.18em] text-emerald-300">Protective Canopy</div>
-            <div className="text-[11px] font-mono font-black text-white">
-              {partyEffectsRef.current.shield.currentHp} / {partyEffectsRef.current.shield.maxHp}
-            </div>
-          </div>
-        )}
 
         {/* Fixed Mini-Map HUD Overlay */}
         <canvas 
           ref={minimapCanvasRef} 
           width={90} 
           height={90}
-          className="absolute top-3 md:top-[70px] right-3 md:right-4 w-[72px] h-[72px] md:w-[90px] md:h-[90px] rounded-full border border-white/20 shadow-2xl z-40 bg-slate-950/85 backdrop-blur-md pointer-events-none select-none"
+          className="battle-minimap" aria-label="Minimap" hidden={!battleStarted}
         />
 
-        {/* On screen active controls overlay for mobile and clicking explorers */}
-        {!isMobile && (
-          <div className="bg-[#060810]/95 border-t border-white/10 p-4 lg:p-5 grid grid-cols-1 lg:grid-cols-[minmax(420px,1.05fr)_minmax(0,1.95fr)] items-center gap-4 lg:gap-5 z-10 w-full backdrop-blur-md">
-          
-          {/* Party setup swaps row */}
-          <div data-testid="desktop-party-strip" className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full min-w-0">
+      </div>
+      {!isMobile && battleStarted && (
+        <div className="battle-console" data-story={storyMode} inert={!canPlay}>
+          <div data-testid="desktop-party-strip" className="battle-party grid grid-cols-2 sm:grid-cols-4">
             {combatParty.map((c, i) => {
-              const activeRatio = (c.currentHp / c.maxHp) * 100;
+              const hp = Math.max(0, Math.ceil(c.currentHp * 100 / c.maxHp));
+              const charge = energyPercent(c);
               const charTemplate = PLAYABLE_CHARACTERS.find(p => p.id === c.id);
-              const starCount = charTemplate ? charTemplate.rarity : 4;
-              const activeArtifactSets = (artifactProgressByCharacter[c.id] || []).filter(progress => progress.tier >= 2);
+              const sets = (artifactProgressByCharacter[c.id] ?? []).filter(progress => progress.tier >= 2);
               return (
-                <button
-                  key={c.id}
-                  onClick={() => swapPartyIndex(i)}
-                  disabled={c.currentHp <= 0}
-                  className={`min-w-0 p-3 rounded-lg border text-left transition-all relative overflow-hidden cursor-pointer ${
-                    c.currentHp <= 0
-                      ? 'opacity-40 bg-zinc-955/80 border-dashed border-red-900 text-slate-600'
-                      : activePartyIndex === i
-                        ? 'bg-[#0f172a] border-indigo-500 shadow-[0_0_15px_rgba(99,102,241,0.25)]'
-                        : 'bg-[#04060b] border-white/5 text-slate-400 hover:border-slate-800'
-                  } ${isCriticalPlayerHealth(c.currentHp, c.maxHp) ? 'critical-health-character' : ''}`}
-                  id={`arena_char_swap_${i}`}
-                >
-                  <div className="flex flex-col gap-1">
-                    <div className="flex justify-between items-center text-[12px]">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <PortraitEffectFrame
-                          characterId={c.id}
-                          element={c.element}
-                          unlockedPortraits={characterPortraits}
-                          className="h-6 w-6 shrink-0 rounded-md border border-white/10 bg-black/35 flex items-center justify-center text-[8px] font-black"
-                        >
-                          <span style={{ color: getElementColorHex(c.element) }}>{getElementBadgeText(c.element)}</span>
-                        </PortraitEffectFrame>
-                        <span className="min-w-0 truncate font-extrabold text-slate-200 uppercase tracking-tight">{c.name.split(' ')[0]}</span>
-                      </div>
-                      <span className="font-black text-amber-400 font-mono text-[11px]">L.{c.level}</span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 select-none">
-                      <div className="flex gap-0.5">
-                        {Array.from({ length: starCount }).map((_, sIdx) => (
-                          <Star key={sIdx} className="w-3.5 h-3.5 text-amber-400 fill-amber-400 shrink-0" />
-                        ))}
-                      </div>
-                      <CharacterRoleBadge role={c.role ?? charTemplate?.role ?? 'sub-dps'} compact />
-                    </div>
-                    {activeArtifactSets.length > 0 ? (
-                      <div className="flex gap-1" aria-label="Active artifact set bonuses">
-                        {activeArtifactSets.slice(0, 2).map(progress => (
-                          <span key={progress.set}>
-                            <ArtifactSetEmblem progress={progress} compact />
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
+                <button key={c.id} id={`arena_char_swap_${i}`} type="button" onClick={() => swapPartyIndex(i)}
+                  disabled={c.currentHp <= 0} aria-pressed={activePartyIndex === i}
+                  title={`${i + 1} · ${c.name} · Lv. ${c.level} · ${Math.ceil(c.currentHp)}/${c.maxHp} HP`}
+                  aria-label={`${c.name}, level ${c.level}, HP ${hp}%, Burst ${charge}%`}
+                  data-ready={charge === 100 && c.currentHp > 0}
+                  className={`battle-hero ${activePartyIndex === i ? 'border-indigo-500' : ''} ${isCriticalPlayerHealth(c.currentHp, c.maxHp) ? 'critical-health-character' : ''}`}>
+                  <div className="battle-hero__name">
+                    <PortraitEffectFrame characterId={c.id} element={c.element} unlockedPortraits={characterPortraits}
+                      className="grid shrink-0 place-items-center rounded border border-white/15 bg-black/50 size-6">
+                      <ElementSigil element={c.element} />
+                    </PortraitEffectFrame>
+                    <b>{c.name.split(' ')[0]}</b><kbd>{i + 1}</kbd>
                   </div>
-                  <div className="bg-black/50 h-2 rounded overflow-hidden mt-2">
-                    <div 
-                      className={`h-full transition-all duration-150 ${
-                        activeRatio > 50 ? 'bg-emerald-400' : activeRatio > 20 ? 'bg-amber-400' : 'bg-red-500 shadow-[0_0_5px_red]'
-                      }`} 
-                      style={{ width: `${activeRatio}%` }} 
-                    />
+                  <div className="battle-hero__extras">
+                    <span>Lv.{c.level}</span>
+                    <span className="battle-stars" aria-label={`${charTemplate?.rarity} stars`}>
+                      {Array.from({ length: charTemplate?.rarity ?? 4 }, (_, index) => <Star key={index} />)}
+                    </span>
+                    {sets.slice(0, 2).map(progress => <span key={progress.set}><ArtifactSetEmblem progress={progress} compact /></span>)}
+                    <CharacterRoleBadge role={c.role ?? charTemplate?.role ?? 'sub-dps'} compact />
                   </div>
-                  <div className="flex justify-between items-center mt-1.5 text-[10px] font-mono">
-                    <span className="text-amber-400 font-bold">ULT: <b className="font-bold text-amber-400">{Math.round((c.ultimateEnergy / c.ultimateMaxEnergy) * 100)}%</b></span>
-                    {c.skillCooldownRemaining > 0 ? (
-                      <span className="text-red-400 font-extrabold">{Math.ceil(c.skillCooldownRemaining)}s</span>
-                    ) : (
-                      <span className="text-indigo-400 font-bold">READY</span>
-                    )}
+                  <div className="battle-meter"><span className={hp > 50 ? 'bg-emerald-400' : hp > 20 ? 'bg-amber-400' : 'bg-rose-500'} style={{ width: `${hp}%` }}/></div>
+                  <div className="battle-hero__values">
+                    <span>{hp > 0 ? `HP ${hp}%` : 'Down'}</span>
+                    {c.skillCooldownRemaining > 0 && <span className="battle-hero__cd">{Math.ceil(c.skillCooldownRemaining)}s</span>}
+                    <strong><Sparkles/>{charge}%</strong>
                   </div>
                 </button>
               );
             })}
           </div>
-
-          {/* Action Combat Trigger Controls buttons */}
-          <div
-            className={storyMode
-              ? 'flex min-w-0 flex-col items-end gap-3.5'
-              : 'flex min-w-0 flex-wrap justify-center gap-3.5'}
-            data-testid="story-combat-action-rows"
-          >
-            <div className={storyMode ? 'flex min-w-0 flex-wrap justify-end gap-3.5' : 'contents'}>
-            <button
-              onClick={() => triggerBasicAttack()}
-              className="bg-black/55 hover:bg-black/80 border border-white/15 text-slate-100 p-4 rounded-xl flex flex-col items-center justify-center gap-2 active:scale-95 transition-all w-36 h-24 cursor-pointer hover:border-white/40 shadow-lg"
-            >
-              <Sword className="w-6 h-6 text-slate-200" />
-              <span className="text-xs uppercase font-extrabold tracking-widest text-slate-200 font-display">Strike (L-Clk)</span>
-            </button>
-
-            <button
-              onClick={() => triggerParryBlock()}
-              disabled={parryCd > 0}
-              className={`p-4 rounded-xl flex flex-col items-center justify-center gap-2 active:scale-95 transition-all w-36 h-24 cursor-pointer border shadow-lg ${
-                parryCd > 0
-                  ? 'bg-cyan-950/30 border-cyan-500/20 text-cyan-500/50 cursor-not-allowed opacity-50'
-                  : 'bg-black/55 hover:bg-black/80 border-white/15 text-cyan-400 hover:border-cyan-400'
-              }`}
-            >
-              <ShieldAlert className={`w-6 h-6 ${parryCd > 0 ? 'text-cyan-500/30' : 'text-cyan-400'}`} />
-              <span className="text-xs uppercase font-extrabold tracking-widest font-display">
-                {parryCd > 0 ? `${parryCd.toFixed(1)}s` : 'Parry [C]'}
-              </span>
-            </button>
-
-            <button
-              onClick={() => triggerDodgeDash()}
-              disabled={dodgeCd > 0}
-              className={`p-4 rounded-xl flex flex-col items-center justify-center gap-2 active:scale-95 transition-all w-36 h-24 cursor-pointer border shadow-lg ${
-                dodgeCd > 0
-                  ? 'bg-emerald-950/30 border-emerald-500/20 text-emerald-500/50 cursor-not-allowed opacity-50'
-                  : 'bg-black/55 hover:bg-black/80 border-white/15 text-emerald-400 hover:border-emerald-400'
-              }`}
-            >
-              <RefreshCw className={`w-6 h-6 ${dodgeCd > 0 ? 'text-emerald-500/30' : 'text-emerald-400'}`} />
-              <span className="text-xs uppercase font-extrabold tracking-widest font-display">
-                {dodgeCd > 0 ? `${dodgeCd.toFixed(1)}s` : 'DASH [Spc]'}
-              </span>
-            </button>
-
-            <button
-              onClick={() => triggerElementalSkill()}
-              disabled={activeSkillCooldown > 0}
-              className={`border p-4 rounded-xl flex flex-col items-center justify-center gap-2 active:scale-95 transition-all w-36 h-24 font-black shadow-[0_0_15px_rgba(99,102,241,0.25)] ${
-                activeSkillCooldown > 0
-                  ? 'bg-indigo-950/30 border-indigo-500/20 text-indigo-500/45 cursor-not-allowed opacity-60'
-                  : 'bg-indigo-650/15 hover:bg-indigo-600/30 text-indigo-400 border-indigo-500/40 cursor-pointer hover:border-indigo-400'
-              }`}
-            >
-              <Zap className={`w-6 h-6 ${activeSkillCooldown > 0 ? 'text-indigo-500/35' : 'text-indigo-400'}`} />
-              <span className="text-xs uppercase font-extrabold tracking-widest font-display">
-                {activeSkillCooldown > 0 ? `${activeSkillCooldown.toFixed(1)}s` : 'SKILL [E]'}
-              </span>
-            </button>
+          <div className="battle-actions" data-testid="story-combat-action-rows">
+            <div className="battle-actions__base">
+              <button type="button" onClick={() => triggerBasicAttack()} title="Strike (left click, J or F)">
+                <Sword /><span>Strike <kbd>J</kbd></span>
+              </button>
+              <button type="button" aria-label="Parry" title="Parry [C]" className="battle-parry"
+                aria-pressed={isParrying} aria-disabled={parryCd > 0}
+                onPointerDown={event => {
+                  if (event.button !== 0 || parryCd > 0) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  triggerParryBlock();
+                }}
+                onPointerUp={() => releaseParry()}
+                onPointerCancel={() => releaseParry(true)}
+                onLostPointerCapture={() => releaseParry()}
+                onClick={event => { if (event.detail === 0) triggerParryBlock(false); }}>
+                <ShieldAlert /><span>{isParrying ? 'Guard' : parryCd > 0 ? `${parryCd.toFixed(1)}s` : <>Parry <kbd>C</kbd></>}</span>
+              </button>
+              <button type="button" aria-label="Dash" title="Dash [Space] · 20 stamina" className="battle-dash"
+                disabled={dodgeCd > 0} onClick={() => triggerDodgeDash()}>
+                <RefreshCw /><span>{dodgeCd > 0 ? `${dodgeCd.toFixed(1)}s` : stamina < 20 ? 'Low stamina' : <>Dash <kbd>Spc</kbd></>}</span>
+              </button>
+              <button type="button" aria-label="Skill" title="Skill [E]" className="battle-skill"
+                disabled={activeSkillCooldown > 0} onClick={() => triggerElementalSkill()}>
+                <Zap /><span>{activeSkillCooldown > 0 ? `${activeSkillCooldown.toFixed(1)}s` : <>Skill <kbd>E</kbd></>}</span>
+              </button>
             </div>
-
-            <div
-              className={`flex items-center gap-3.5 ${storyMode ? 'justify-end' : 'justify-center'}`}
-              data-testid="story-burst-special-row"
-            >
-              <button
-                onClick={() => triggerUltimate()}
-                className="bg-amber-400 hover:bg-amber-350 text-slate-950 p-4 rounded-xl flex flex-col items-center justify-center gap-2 active:scale-95 transition-all w-36 h-24 cursor-pointer font-black shadow-[0_0_20px_rgba(251,191,36,0.45)] border border-amber-300/40"
-              >
-                <Sparkles className="w-6 h-6 text-slate-950 animate-spin" />
-                <span className="text-xs uppercase font-extrabold tracking-widest font-display">Burst [Q]</span>
+            <div className="battle-actions__burst" data-testid="story-burst-special-row">
+              <button type="button" onClick={() => triggerUltimate()} className="battle-burst"
+                aria-label={`Burst [Q] ${burstCharge}%`} title="Burst [Q]" data-ready={burstCharge === 100}>
+                <Sparkles /><span>Burst <kbd>Q</kbd> {burstCharge < 100 && <b>{burstCharge}%</b>}</span>
+                <i aria-hidden="true" style={{ width: `${burstCharge}%` }}/>
               </button>
               {storyMode ? renderSpecialUltimateButton('desktop-story') : null}
             </div>
-
             {!storyMode ? renderSpecialUltimateButton('desktop-default') : null}
           </div>
         </div>
-        )}
-      </div>
+      )}
 
-      {isMobile && (
+      {isMobile && canPlay && (
         <>
-          <div className="fixed left-4 top-[6.25rem] z-40 flex max-h-[calc(100dvh-13rem)] flex-col gap-1.5 overflow-y-auto pr-1 pointer-events-auto">
+          <div className="battle-party-mobile fixed left-4" data-testid="touch-party-strip">
             {combatParty.map((c, i) => {
-              const activeRatio = (c.currentHp / c.maxHp) * 100;
-              const isCurrent = activePartyIndex === i;
+              const hp = Math.max(0, Math.ceil(c.currentHp * 100 / c.maxHp));
+              const charge = energyPercent(c);
               const activeArtifactSet = (artifactProgressByCharacter[c.id] || []).find(progress => progress.tier >= 2);
               return (
-                <button
-                  key={c.id}
-                  onClick={() => swapPartyIndex(i)}
-                  disabled={c.currentHp <= 0 || isCurrent}
-                  className={`p-1.5 px-2 rounded-lg border text-left transition-all relative overflow-hidden cursor-pointer flex items-center gap-2 h-9 ${
-                    c.currentHp <= 0
-                      ? 'opacity-40 bg-zinc-955 border-red-900 text-slate-600'
-                      : isCurrent
-                        ? 'bg-indigo-950/80 border-indigo-500 shadow-[0_0_10px_rgba(99,102,241,0.4)]'
-                        : 'bg-slate-950/85 border-white/10 text-slate-400'
-                  } ${isCriticalPlayerHealth(c.currentHp, c.maxHp) ? 'critical-health-character' : ''}`}
-                  style={{
-                    touchAction: 'none'
-                  }}
-                  onPointerDown={(e) => e.stopPropagation()} // Stop propagation to canvas
-                >
-                  <PortraitEffectFrame
-                    characterId={c.id}
-                    element={c.element}
-                    unlockedPortraits={characterPortraits}
-                    className="h-6 w-6 shrink-0 rounded-md border border-white/10 bg-black/35 flex items-center justify-center text-[7px] font-black"
-                  >
-                    <span style={{ color: getElementColorHex(c.element) }}>{getElementBadgeText(c.element)}</span>
+                <button type="button" key={c.id} {...battlePress(() => swapPartyIndex(i))} disabled={c.currentHp <= 0 || activePartyIndex === i}
+                  aria-label={`${c.name}, Lv. ${c.level}, HP ${hp}%, Burst ${charge}%`} aria-pressed={activePartyIndex === i}
+                  data-ready={charge === 100 && c.currentHp > 0}
+                  className={isCriticalPlayerHealth(c.currentHp, c.maxHp) ? 'critical-health-character' : ''}>
+                  <PortraitEffectFrame characterId={c.id} element={c.element} unlockedPortraits={characterPortraits}
+                    className="grid shrink-0 place-items-center size-5 rounded">
+                    <ElementSigil element={c.element} />
                   </PortraitEffectFrame>
-                  <div className="flex flex-col justify-center leading-none">
-                    <span className="text-[9px] font-black uppercase truncate max-w-[42px] text-slate-200">{c.name.substring(0, 4)}</span>
-                    <span className="text-[8px] font-bold text-amber-500 font-mono mt-0.5">L.{c.level}</span>
+                  <div className="battle-party-mobile__stats">
+                    <div><b>{c.name.split(' ')[0]}</b><strong>{hp === 0 ? 'Down' : `${charge}%`}</strong></div>
+                    <div className="battle-meter"><span className={hp > 50 ? 'bg-emerald-400' : hp > 20 ? 'bg-amber-400' : 'bg-rose-500'} style={{ width: `${hp}%` }}/></div>
+                    <div className="battle-meter"><span className="bg-amber-300" style={{ width: `${charge}%` }}/></div>
                   </div>
-                  <div className="w-8 bg-black/50 h-1.5 rounded-sm overflow-hidden shrink-0">
-                    <div 
-                      className={`h-full ${activeRatio > 50 ? 'bg-emerald-400' : activeRatio > 20 ? 'bg-amber-400' : 'bg-red-500 shadow-[0_0_5px_red]'}`} 
-                      style={{ width: `${activeRatio}%` }} 
-                    />
-                  </div>
-                  {c.ultimateEnergy >= c.ultimateMaxEnergy && c.currentHp > 0 && (
-                    <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
-                  )}
-                  {activeArtifactSet ? (
-                    <ArtifactSetEmblem progress={activeArtifactSet} compact className="absolute bottom-0.5 right-0.5 scale-75" />
-                  ) : null}
+                  {activeArtifactSet && <ArtifactSetEmblem progress={activeArtifactSet} compact className="absolute -bottom-1 left-0 scale-75" />}
                 </button>
               );
             })}
@@ -7388,8 +6856,9 @@ export default function CombatArena({
               if (isPaused || isGameOver || countdownValue !== null) return;
               triggerParryBlock();
             }}
-            onParryEnd={() => setIsParrying(false)}
-            skillCooldown={activeChar?.skillCooldownRemaining || 0}
+            onParryEnd={cancelled => releaseParry(cancelled)}
+            isParrying={isParrying}
+            skillCooldown={activeSkillCooldown}
             dodgeCooldown={dodgeCd}
             parryCooldown={parryCd}
             ultimateEnergy={activeChar?.ultimateEnergy || 0}
@@ -7399,6 +6868,7 @@ export default function CombatArena({
           />
         </>
       )}
-    </div>
+    </div>,
+    document.body
   );
 }

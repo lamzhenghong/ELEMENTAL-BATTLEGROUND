@@ -76,7 +76,11 @@ export const isCloudSaveBundle = (value: unknown): value is CloudSaveBundle => {
   return !!bundle.saveState
     && typeof bundle.saveState === 'object'
     && !Array.isArray(bundle.saveState)
-    && Array.isArray(bundle.pullHistory);
+    && Array.isArray(bundle.pullHistory)
+    && bundle.pullHistory.every(entry => entry != null
+      && typeof entry.name === 'string'
+      && Number.isFinite(entry.rarity)
+      && typeof entry.time === 'string');
 };
 
 export const decideInitialCloudSync = <TSave>({

@@ -66,6 +66,35 @@ export const DEFAULT_MOBILE_CONTROL_LAYOUT: MobileControlLayout = {
   specialUltimate: { x: 0.5, y: 0.885 },
 };
 
+const readSafeInsets = (): MobileSafeInsets => {
+  const probe = document.createElement('div');
+  probe.style.cssText = [
+    'position:fixed',
+    'visibility:hidden',
+    'pointer-events:none',
+    'padding-top:env(safe-area-inset-top, 0px)',
+    'padding-right:env(safe-area-inset-right, 0px)',
+    'padding-bottom:env(safe-area-inset-bottom, 0px)',
+    'padding-left:env(safe-area-inset-left, 0px)',
+  ].join(';');
+  document.body.appendChild(probe);
+  const style = window.getComputedStyle(probe);
+  const insets = {
+    top: (Number.parseFloat(style.paddingTop) || 0) + 60,
+    right: Number.parseFloat(style.paddingRight) || 0,
+    bottom: Number.parseFloat(style.paddingBottom) || 0,
+    left: Number.parseFloat(style.paddingLeft) || 0,
+  };
+  probe.remove();
+  return insets;
+};
+
+export const readMobileMetrics = (): MobileControlMetrics => ({
+  width: Math.max(1, window.innerWidth),
+  height: Math.max(1, window.innerHeight),
+  safeInsets: readSafeInsets(),
+});
+
 const cloneDefaultLayout = (): MobileControlLayout => Object.fromEntries(
   MOBILE_CONTROL_IDS.map(id => [id, { ...DEFAULT_MOBILE_CONTROL_LAYOUT[id] }]),
 ) as MobileControlLayout;
@@ -117,7 +146,7 @@ export function toMobileControlPixelRect(
   placement: MobileControlPlacement,
   metrics: MobileControlMetrics,
 ): MobileControlPixelRect {
-  const size = MOBILE_CONTROL_SIZES[id];
+  const size = getControlSize(id, metrics);
   const left = (placement.x * metrics.width) - (size.width / 2);
   const top = (placement.y * metrics.height) - (size.height / 2);
   return {
@@ -132,6 +161,36 @@ export function toMobileControlPixelRect(
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
+function getControlSize(id: MobileControlId, metrics: MobileControlMetrics) {
+  if (id === 'specialUltimate') {
+    return { width: Math.min(240, Math.max(142, Math.floor(metrics.width * 0.26))), height: metrics.height < 450 ? 48 : 64 };
+  }
+  if (id === 'joystick' && metrics.height < 380) return { width: 104, height: 104 };
+  return MOBILE_CONTROL_SIZES[id];
+}
+
+// Percentage-only spacing makes 44px buttons overlap the strike on short screens.
+// Adapt the default cross, never overwrite positions the player has moved.
+export function resolveMobileControlLayout(layout: MobileControlLayout, metrics: MobileControlMetrics): MobileControlLayout {
+  const { width, height, safeInsets } = metrics;
+  const cx = Math.min(width * DEFAULT_MOBILE_CONTROL_LAYOUT.attack.x, width - safeInsets.right - 93);
+  const cy = Math.min(height * DEFAULT_MOBILE_CONTROL_LAYOUT.attack.y, height - safeInsets.bottom - 92);
+  const spaceX = clamp(width * 0.074, 62, 68);
+  const spaceY = clamp(height * 0.159, 62, 68);
+  const positions: Partial<Record<MobileControlId, [number, number]>> = {
+    attack: [cx, cy], skill: [cx, cy - spaceY], dash: [cx, cy + spaceY],
+    parry: [cx - spaceX, cy], ultimate: [cx + spaceX, cy],
+  };
+  const resolved = { ...layout };
+  for (const id of MOBILE_CONTROL_IDS) {
+    const pos = positions[id];
+    if (pos && layout[id].x === DEFAULT_MOBILE_CONTROL_LAYOUT[id].x && layout[id].y === DEFAULT_MOBILE_CONTROL_LAYOUT[id].y) {
+      resolved[id] = { x: pos[0] / width, y: pos[1] / height };
+    }
+  }
+  return clampMobileControlLayout(resolved, metrics);
+}
+
 export function clampMobileControlLayout(
   layout: MobileControlLayout,
   metrics: MobileControlMetrics,
@@ -140,7 +199,7 @@ export function clampMobileControlLayout(
   const safeHeight = Math.max(1, metrics.height);
 
   return Object.fromEntries(MOBILE_CONTROL_IDS.map(id => {
-    const size = MOBILE_CONTROL_SIZES[id];
+    const size = getControlSize(id, metrics);
     const minX = (metrics.safeInsets.left + (size.width / 2)) / safeWidth;
     const maxX = (safeWidth - metrics.safeInsets.right - (size.width / 2)) / safeWidth;
     const minY = (metrics.safeInsets.top + (size.height / 2)) / safeHeight;
@@ -172,10 +231,10 @@ export function getMobileControlLayoutErrors(
   for (const id of MOBILE_CONTROL_IDS) {
     const rect = rects[id];
     if (
-      rect.left < metrics.safeInsets.left
-      || rect.top < metrics.safeInsets.top
-      || rect.right > metrics.width - metrics.safeInsets.right
-      || rect.bottom > metrics.height - metrics.safeInsets.bottom
+      rect.left < metrics.safeInsets.left - 0.01
+      || rect.top < metrics.safeInsets.top - 0.01
+      || rect.right > metrics.width - metrics.safeInsets.right + 0.01
+      || rect.bottom > metrics.height - metrics.safeInsets.bottom + 0.01
     ) {
       errors.add('outside-safe-area');
     }

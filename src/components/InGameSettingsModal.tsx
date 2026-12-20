@@ -145,7 +145,7 @@ export default function InGameSettingsModal({
                 <span className={`text-[9px] font-mono tracking-wider uppercase font-black block ${activeUiTheme.textClass}`}>SYSTEM HARDWARE CONTROLS</span>
 
                 <div className="flex justify-between items-center border-b border-white/5 pb-3">
-                  <span className="text-[11px] text-slate-350 uppercase font-bold">Simulator sound effects</span>
+                  <span className="text-[11px] text-slate-300 uppercase font-bold">Simulator sound effects</span>
                   <button
                     onClick={onToggleMuteSfx}
                     className={`p-1.5 px-3 rounded text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer ${
@@ -179,7 +179,7 @@ export default function InGameSettingsModal({
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="flex justify-between text-[11px] text-slate-350 uppercase font-bold">
+                  <div className="flex justify-between text-[11px] text-slate-300 uppercase font-bold">
                     <span>BGM Volume</span>
                     <span className={`font-mono font-bold ${activeUiTheme.textClass}`}>{bgmVolume}%</span>
                   </div>
@@ -195,7 +195,7 @@ export default function InGameSettingsModal({
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="flex justify-between text-[11px] text-slate-350 uppercase font-bold">
+                  <div className="flex justify-between text-[11px] text-slate-300 uppercase font-bold">
                     <span>SFX Volume</span>
                     <span className={`font-mono font-bold ${activeUiTheme.textClass}`}>{sfxVolume}%</span>
                   </div>
@@ -359,7 +359,7 @@ export default function InGameSettingsModal({
 
                 <div className="flex justify-between items-center border-b border-white/5 pb-3">
                   <div>
-                    <span className="text-[11px] text-slate-350 uppercase font-bold block">{t('fps_limit_label', language)}</span>
+                    <span className="text-[11px] text-slate-300 uppercase font-bold block">{t('fps_limit_label', language)}</span>
                     <span className="text-[9px] text-slate-500">{t('performance_desc', language)}</span>
                   </div>
                   <select
@@ -455,17 +455,17 @@ export default function InGameSettingsModal({
               </div>
 
               <div className="bg-slate-950 p-4 rounded-xl border border-white/5 space-y-3">
-                <span className="text-[9px] font-mono tracking-wider text-indigo-350 uppercase font-bold block">GAME SESSION</span>
+                <span className="text-[9px] font-mono tracking-wider text-indigo-300 uppercase font-bold block">GAME SESSION</span>
                 <div className="grid grid-cols-1 gap-2">
                   <button
                     onClick={onOpenLoginRewards}
-                    className="py-2.5 bg-[#0e1628] hover:bg-slate-900 text-amber-350 border border-amber-500/20 hover:border-amber-500 rounded-lg text-[10px] font-black uppercase tracking-wider active:scale-95 transition-all cursor-pointer text-center block"
+                    className="py-2.5 bg-[#0e1628] hover:bg-slate-900 text-amber-300 border border-amber-500/20 hover:border-amber-500 rounded-lg text-[10px] font-black uppercase tracking-wider active:scale-95 transition-all cursor-pointer text-center block"
                   >
                     🎁 LOGIN REWARD
                   </button>
                   <button
                     onClick={onReturnToMenu}
-                    className="py-2.5 bg-indigo-650 hover:bg-indigo-550 text-white rounded-lg text-[10px] font-black uppercase tracking-wider active:scale-95 transition-all cursor-pointer text-center block shadow-md"
+                    className="py-2.5 bg-indigo-700 hover:bg-indigo-600 text-white rounded-lg text-[10px] font-black uppercase tracking-wider active:scale-95 transition-all cursor-pointer text-center block shadow-md"
                   >
                     🔌 Return to Main Menu
                   </button>

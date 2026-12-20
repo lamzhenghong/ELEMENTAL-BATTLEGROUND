@@ -2,12 +2,14 @@ import { X } from 'lucide-react';
 
 interface MainMenuLeaveModalProps {
   open: boolean;
+  unsaved?: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }
 
 export default function MainMenuLeaveModal({
   open,
+  unsaved,
   onClose,
   onConfirm,
 }: MainMenuLeaveModalProps) {
@@ -41,7 +43,8 @@ export default function MainMenuLeaveModal({
           <span>GAME?</span>
         </h2>
         <p className="aether-preview-modal__description">
-          Your progress is saved. You can reconnect to Aetheria from this device at any time.
+          {unsaved ? 'Progress is not saving. Keep this tab open to avoid losing your changes.'
+            : 'End this session? You can return to the title screen at any time.'}
         </p>
         <button
           type="button"

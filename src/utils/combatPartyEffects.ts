@@ -1,4 +1,5 @@
 import { createReactionContext, getReactionAmplification, type ReactionTriggerContext } from './reactionSources';
+import { COMBAT_TIME_EPSILON, countCombatTicks, remainingCombatTime } from './combatTiming';
 
 export interface CombatPosition {
   x: number;
@@ -51,6 +52,7 @@ export type CombatPartyEffect = ReactionFieldEffect | WhirlpoolEffect | Dominion
 
 export interface CombatPartyEffectState {
   shield: PartyShield | null;
+  floraHealingRemaining: number;
   effects: CombatPartyEffect[];
   nextEffectId: number;
 }
@@ -67,6 +69,7 @@ export interface PartyEffectTickEvent {
 
 export const createPartyEffectState = (): CombatPartyEffectState => ({
   shield: null,
+  floraHealingRemaining: 0,
   effects: [],
   nextEffectId: 1
 });
@@ -171,7 +174,7 @@ export const activateVeyraDominion = (
   const withoutOldVeyraEffects = {
     ...state,
     effects: state.effects.filter(effect =>
-      effect.kind !== 'veyra-dominion' && effect.kind !== 'electric-field'
+      effect.sourceCharacterId !== 'veyra' || (effect.kind !== 'veyra-dominion' && effect.kind !== 'electric-field')
     )
   };
   const dominion = appendEffect(withoutOldVeyraEffects, {
@@ -252,22 +255,27 @@ export const tickPartyEffects = (
   state: CombatPartyEffectState,
   deltaSeconds: number,
   sourcePositions: Readonly<Record<string, CombatPosition>> = {}
-): { state: CombatPartyEffectState; events: PartyEffectTickEvent[] } => {
+): { state: CombatPartyEffectState; events: PartyEffectTickEvent[]; healingTicks: number } => {
   const delta = Math.max(0, deltaSeconds);
+  const floraHealingRemaining = remainingCombatTime(state.floraHealingRemaining - delta);
+  const healingTicks = countCombatTicks(state.floraHealingRemaining, floraHealingRemaining, 1);
   const effects: CombatPartyEffect[] = [];
   const events: PartyEffectTickEvent[] = [];
 
   for (const current of state.effects) {
     const sourcePosition = sourcePositions[current.sourceCharacterId];
-    const effect = sourcePosition && (current.kind === 'electric-field' || current.kind === 'veyra-dominion')
-      ? { ...current, x: sourcePosition.x, y: sourcePosition.y }
-      : current;
+    const effect = { ...current };
+    if (sourcePosition && (effect.kind === 'electric-field' || effect.kind === 'veyra-dominion')) {
+      effect.x = sourcePosition.x;
+      effect.y = sourcePosition.y;
+    }
     const activeWindow = Math.min(delta, Math.max(0, effect.remainingDuration));
+    const remainingDuration = remainingCombatTime(effect.remainingDuration - delta);
 
-    if (effect.kind === 'electric-field') {
+    if (effect.kind === 'electric-field' && effect.tickInterval > 0) {
       let remainingWindow = activeWindow;
       let nextTick = effect.timeUntilNextTick;
-      while (remainingWindow + 1e-9 >= nextTick) {
+      while (remainingWindow + COMBAT_TIME_EPSILON >= nextTick) {
         remainingWindow -= nextTick;
         events.push({
           kind: 'field-damage',
@@ -286,7 +294,7 @@ export const tickPartyEffects = (
     if (
       effect.kind === 'whirlpool'
       && effect.remainingDuration > 0
-      && effect.remainingDuration - delta <= 0
+      && remainingDuration === 0
       && effect.snapshotAtk
       && effect.endDamageMultiplier
     ) {
@@ -301,11 +309,13 @@ export const tickPartyEffects = (
       });
     }
 
-    const remainingDuration = Math.max(0, effect.remainingDuration - delta);
-    if (remainingDuration > 0) effects.push({ ...effect, remainingDuration });
+    if (remainingDuration > 0) {
+      effect.remainingDuration = remainingDuration;
+      effects.push(effect);
+    }
   }
 
-  return { state: { ...state, effects }, events };
+  return { state: { ...state, effects, floraHealingRemaining }, events, healingTicks };
 };
 
 export const clearPartyEffects = (_state: CombatPartyEffectState): CombatPartyEffectState =>

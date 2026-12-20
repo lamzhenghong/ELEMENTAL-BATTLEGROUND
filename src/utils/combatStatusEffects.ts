@@ -1,4 +1,5 @@
 import { createReactionContext, type ReactionTriggerContext } from './reactionSources';
+import { COMBAT_TIME_EPSILON, remainingCombatTime } from './combatTiming';
 
 export type CombatTargetClass = 'normal' | 'elite' | 'boss';
 export type StatusEffectType =
@@ -105,7 +106,7 @@ export const tickCombatStatuses = (
     let remainingWindow = activeWindow;
 
     if (status.tickInterval && status.tickInterval > 0 && status.type === 'burn') {
-      while (remainingWindow + 1e-9 >= nextTick) {
+      while (remainingWindow + COMBAT_TIME_EPSILON >= nextTick) {
         remainingWindow -= nextTick;
         events.push({
           kind: 'status-damage',
@@ -120,7 +121,7 @@ export const tickCombatStatuses = (
       nextTick -= remainingWindow;
     }
 
-    const remainingDuration = Math.max(0, status.remainingDuration - delta);
+    const remainingDuration = remainingCombatTime(status.remainingDuration - delta);
     if (remainingDuration > 0) {
       nextStatuses.push({
         ...status,

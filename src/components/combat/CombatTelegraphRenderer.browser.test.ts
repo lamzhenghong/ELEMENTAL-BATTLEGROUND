@@ -5,14 +5,13 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { createServer } from 'vite';
 
-// Optional browser QA: point this at an installed playwright/index.mjs.
 const playwrightModule = process.env.COMBAT_TELEGRAPH_PLAYWRIGHT_MODULE;
 const outputDirectory = process.env.COMBAT_TELEGRAPH_QA_OUTPUT;
 
 test('real Canvas2D borders, symbols, culling and safe centers at desktop and mobile sizes', {
-  skip: !playwrightModule,
+  skip: !playwrightModule && process.env.npm_lifecycle_event !== 'test:browser',
 }, async () => {
-  const { chromium } = await import(pathToFileURL(playwrightModule!).href);
+  const { chromium } = playwrightModule ? await import(pathToFileURL(playwrightModule).href) : await import('playwright');
   const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
   let browser: any;
   try {
@@ -20,7 +19,7 @@ test('real Canvas2D borders, symbols, culling and safe centers at desktop and mo
     const address = server.httpServer!.address();
     assert.ok(address && typeof address !== 'string');
     const url = `http://127.0.0.1:${address.port}/telegraph-renderer-test`;
-    browser = await chromium.launch({ headless: true, channel: process.env.COMBAT_TELEGRAPH_BROWSER_CHANNEL });
+    browser = await chromium.launch({ headless: true, channel: process.env.COMBAT_TELEGRAPH_BROWSER_CHANNEL || process.env.BROWSER_CHANNEL });
     if (outputDirectory) await mkdir(outputDirectory, { recursive: true });
 
     for (const mobile of [false, true]) {

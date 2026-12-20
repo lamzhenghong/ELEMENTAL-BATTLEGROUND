@@ -1,9 +1,11 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowUp, Sparkles, X } from 'lucide-react';
 import type { ElementType, PlayableCharacter } from '../types';
 import type { CharacterProgressionEvent } from '../utils/characterProgression';
+import ElementSigil from './ElementSigil';
+import { useGameOverlay } from './ui/useGameOverlay';
 
 export interface CharacterProgressionStats {
   hp: number;
@@ -35,9 +37,12 @@ export default function CharacterProgressionPresentation({
   character,
   before,
   after,
-  lowGraphics,
+  lowGraphics: simpleEffects,
   onClose,
 }: CharacterProgressionPresentationProps) {
+  const reduceMotion = useReducedMotion();
+  const lowGraphics = simpleEffects || reduceMotion;
+  useGameOverlay(Boolean(event));
   useEffect(() => {
     if (!event) return undefined;
     const duration = event.intensity === 'normal' ? 1250 : event.intensity === 'milestone' ? 1900 : 2500;
@@ -58,23 +63,24 @@ export default function CharacterProgressionPresentation({
     <AnimatePresence>
       {event && (
         <motion.div
-          className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/72 px-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[180] flex items-center justify-center bg-slate-950/90 p-3 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           aria-label={`${character.name} ${event.label}`}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
+          transition={{ duration: reduceMotion ? 0 : 0.13 }}
+          onKeyDown={e => { if (e.key === 'Escape') onClose(); }}
           onClick={onClose}
         >
           <motion.div
-            className="relative w-full max-w-lg overflow-hidden rounded-lg border bg-[#070b14] p-5 shadow-2xl sm:p-7"
+            className="relative max-h-full w-full max-w-lg overflow-y-auto rounded-lg border bg-[#070b14] p-4 shadow-2xl sm:p-6"
             style={{ borderColor: `${color}80`, boxShadow: `0 0 44px ${color}24` }}
             initial={lowGraphics ? { opacity: 0 } : { opacity: 0, scale: 0.9, y: 18 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={lowGraphics ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -8 }}
-            transition={{ duration: lowGraphics ? 0.12 : 0.28, ease: 'easeOut' }}
-            onClick={(event_) => event_.stopPropagation()}
+            transition={{ duration: reduceMotion ? 0 : lowGraphics ? 0.12 : 0.28, ease: 'easeOut' }}
           >
             <div className="pointer-events-none absolute inset-x-0 top-0 h-px" style={{ background: color }} />
             {!lowGraphics && (
@@ -89,25 +95,25 @@ export default function CharacterProgressionPresentation({
             <button
               type="button"
               aria-label="Skip progression presentation"
-              onClick={onClose}
-              className="absolute right-3 top-3 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-white/10 text-slate-400 hover:border-white/25 hover:text-white"
+              ref={button => { button?.focus({ preventScroll: true }); }}
+              className="absolute right-3 top-3 z-10 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-white/10 text-slate-400 hover:border-white/25 hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
 
             <div className="relative flex items-center gap-4 pr-10">
               <div
-                className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-lg text-2xl font-black text-slate-950 ${character.avatarPlaceholder}`}
-                style={{ boxShadow: `0 0 20px ${color}38` }}
+                className="grid size-16 shrink-0 place-items-center rounded-lg border"
+                style={{ borderColor: `${color}70`, background: `${color}16`, boxShadow: `0 0 20px ${color}20` }}
               >
-                {character.name.charAt(0)}
+                <ElementSigil element={character.element} className="size-10" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.24em]" style={{ color }}>
                   <Sparkles className="h-3.5 w-3.5" />
                   {event.label}
                 </div>
-                <h2 className="mt-1 truncate font-display text-xl font-black uppercase tracking-wide text-white sm:text-2xl">
+                <h2 className="mt-1 break-words font-display text-xl font-black uppercase tracking-wide text-white sm:text-2xl">
                   {character.name}
                 </h2>
                 <div className="mt-1 flex items-center gap-2 font-mono text-sm font-black">
@@ -127,14 +133,14 @@ export default function CharacterProgressionPresentation({
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: lowGraphics ? 0 : 0.1 + (index * 0.07) }}
                 >
-                  <div className="text-[9px] font-black uppercase tracking-widest text-slate-500">{label}</div>
-                  <div className="mt-1 font-mono text-xs font-bold text-slate-400 line-through decoration-slate-600 sm:text-sm">{oldValue}</div>
-                  <div className="font-mono text-sm font-black sm:text-base" style={{ color }}>+{Math.max(0, newValue - oldValue)} / {newValue}</div>
+                  <div className="text-[10px] font-black uppercase tracking-widest text-slate-300">{label}</div>
+                  <div className="mt-1 font-mono text-xs font-bold text-slate-400 sm:text-sm">{oldValue} → <span className="text-white">{newValue}</span></div>
+                  <div className="font-mono text-sm font-black sm:text-base" style={{ color }}>+{Math.max(0, newValue - oldValue)}</div>
                 </motion.div>
               ))}
             </div>
 
-            <p className="relative mt-4 text-center text-[9px] font-bold uppercase tracking-[0.2em] text-slate-500">
+            <p className="relative mt-4 text-center text-[10px] font-bold uppercase tracking-[0.18em] text-slate-300">
               Tap anywhere to continue
             </p>
           </motion.div>

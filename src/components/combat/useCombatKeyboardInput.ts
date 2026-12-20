@@ -1,5 +1,4 @@
-import { useEffect } from 'react';
-import { AetheriaAudioEngine } from '../../utils/audio';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 export type CombatKeyCommand =
   | 'pause'
@@ -49,6 +48,9 @@ interface CombatKeyboardLoopState {
   battleStarted: boolean;
   isPaused: boolean;
   isGameOver: boolean;
+  storyVictory: boolean;
+  dungeonVictory: boolean;
+  isUltCutsceneActive: boolean;
   countdownValue: number | null;
 }
 
@@ -70,102 +72,51 @@ export interface UseCombatKeyboardInputOptions {
   onSwapPartyIndex: (index: number) => void;
 }
 
-export const useCombatKeyboardInput = ({
-  loopStateRef,
-  keyboardState,
-  onTogglePause,
-  onBasicAttack,
-  onUltimate,
-  onSpecialUltimate,
-  onElementalSkill,
-  onDodge,
-  onParry,
-  onStopParry,
-  onSwapPartyIndex
-}: UseCombatKeyboardInputOptions) => {
+export const useCombatKeyboardInput = (options: UseCombatKeyboardInputOptions) => {
+  const latest = useRef(options);
+  useLayoutEffect(() => { latest.current = options; });
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.isContentEditable || target?.closest?.('input, select, textarea, dialog[open]')) return;
       const key = event.key.toLowerCase();
       const command = getCombatKeyCommand(key);
+      const controls = latest.current;
+      const state = controls.loopStateRef.current;
+      if (!state.battleStarted || state.isGameOver || state.storyVictory || state.dungeonVictory) return;
 
       if (command === 'pause') {
-        AetheriaAudioEngine.playClick();
-        onTogglePause();
+        if (!event.repeat) controls.onTogglePause();
         return;
       }
-
-      const loopState = loopStateRef.current;
-      if (
-        !loopState.battleStarted
-        || loopState.isPaused
-        || loopState.isGameOver
-        || loopState.countdownValue !== null
-      ) {
-        return;
-      }
-
-      keyboardState.current[key] = true;
-
+      if (state.isPaused || state.isUltCutsceneActive || state.countdownValue !== null) return;
+      if (command === 'dodge' || key.startsWith('arrow')) event.preventDefault();
+      if (event.repeat && command !== 'basic-attack') return;
+      controls.keyboardState.current[key] = true;
       switch (command) {
-        case 'basic-attack':
-          onBasicAttack();
-          break;
-        case 'ultimate':
-          onUltimate();
-          break;
-        case 'special-ultimate':
-          onSpecialUltimate();
-          break;
-        case 'skill':
-          onElementalSkill();
-          break;
-        case 'dodge':
-          event.preventDefault();
-          onDodge();
-          break;
-        case 'parry':
-          onParry();
-          break;
-        case 'swap-0':
-          onSwapPartyIndex(0);
-          break;
-        case 'swap-1':
-          onSwapPartyIndex(1);
-          break;
-        case 'swap-2':
-          onSwapPartyIndex(2);
-          break;
-        case 'swap-3':
-          onSwapPartyIndex(3);
-          break;
-        default:
-          break;
+        case 'basic-attack': controls.onBasicAttack(); break;
+        case 'ultimate': controls.onUltimate(); break;
+        case 'special-ultimate': controls.onSpecialUltimate(); break;
+        case 'skill': controls.onElementalSkill(); break;
+        case 'dodge': controls.onDodge(); break;
+        case 'parry': controls.onParry(); break;
+        case 'swap-0': controls.onSwapPartyIndex(0); break;
+        case 'swap-1': controls.onSwapPartyIndex(1); break;
+        case 'swap-2': controls.onSwapPartyIndex(2); break;
+        case 'swap-3': controls.onSwapPartyIndex(3); break;
       }
     };
-
     const handleKeyUp = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase();
-      keyboardState.current[key] = false;
-      if (getCombatKeyCommand(key) === 'parry') onStopParry();
+      latest.current.keyboardState.current[key] = false;
+      if (getCombatKeyCommand(key) === 'parry') latest.current.onStopParry();
     };
-
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [
-    keyboardState,
-    loopStateRef,
-    onBasicAttack,
-    onDodge,
-    onElementalSkill,
-    onParry,
-    onSpecialUltimate,
-    onStopParry,
-    onSwapPartyIndex,
-    onTogglePause,
-    onUltimate
-  ]);
+  }, []);
 };

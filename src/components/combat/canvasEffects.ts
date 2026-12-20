@@ -3,7 +3,8 @@ import { BOSS_VISUAL_VARIANTS } from '../../utils/enemyVisuals';
 
 export const WORLD_WIDTH = 2000;
 export const WORLD_HEIGHT = 2000;
-const IS_MOBILE_DEVICE = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+import { isTouchGameDevice } from '../../utils/mobileDevice';
+const IS_MOBILE_DEVICE = typeof navigator !== 'undefined' && isTouchGameDevice(navigator);
 
 // Particle class for beautiful graphics
 export class CombatParticle {

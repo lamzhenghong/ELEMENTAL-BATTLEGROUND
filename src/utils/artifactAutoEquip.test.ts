@@ -75,18 +75,21 @@ assert.equal(
   'an artifact already equipped by the selected character should receive the ownership bonus'
 );
 
-const occupiedItemPenalty = recommend([
+const occupiedItem = recommend([
   artifact('occupied-gold', 5, 'Vanguard', { equippedTo: 'another-hero' }),
-  artifact('available-purple', 4)
+  artifact('available-purple', 4, 'Guardian')
 ]);
 assert.equal(
-  occupiedItemPenalty.helmet?.id,
+  occupiedItem.helmet?.id,
   'available-purple',
-  'an artifact equipped by another character should receive the occupied-item penalty'
+  'auto-equip must not take a matching set from a teammate, even if only an off-set spare is available'
 );
+assert.deepEqual(recommend([
+  artifact('occupied-gold', 5, 'Vanguard', { equippedTo: 'another-hero' })
+]), {}, 'equipping items from another hero requires explicit selection');
 
 const deterministicTie = recommend([
-  artifact('first-equal-score', 5, 'Vanguard', { equippedTo: 'another-hero' }),
+  artifact('first-equal-score', 3),
   artifact('second-equal-score', 3)
 ]);
 assert.equal(

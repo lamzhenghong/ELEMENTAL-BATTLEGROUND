@@ -10,6 +10,7 @@ import {
   parseMobileControlLayout,
   persistMobileControlLayout,
   toMobileControlPixelRect,
+  resolveMobileControlLayout,
 } from './mobileControlLayout';
 
 const metrics = {
@@ -17,6 +18,28 @@ const metrics = {
   height: 390,
   safeInsets: { top: 12, right: 16, bottom: 12, left: 16 },
 };
+
+for (const [width, height, inset] of [[568, 320, 0], [667, 375, 20], [740, 360, 32], [844, 390, 48], [1024, 768, 0]]) {
+  test(`default attack cluster and special do not collide at ${width}x${height}`, () => {
+    const viewport = { width, height, safeInsets: { top: 0, bottom: 14, left: inset, right: inset } };
+    const layout = resolveMobileControlLayout(DEFAULT_MOBILE_CONTROL_LAYOUT, viewport);
+    const rects = MOBILE_CONTROL_IDS.map(id => toMobileControlPixelRect(id, layout[id], viewport));
+    for (const [i, rect] of rects.entries()) {
+      assert.ok(rect.width >= 44 && rect.height >= 44);
+      assert.ok(rect.top >= 48 && rect.bottom <= height - 14 + 0.01);
+      assert.ok(rect.left >= inset - 0.01 && rect.right <= width - inset + 0.01);
+      for (const other of rects.slice(i+1)) {
+        assert.ok(rect.right <= other.left || other.right <= rect.left || rect.bottom <= other.top || other.bottom <= rect.top,
+          `overlap on ${MOBILE_CONTROL_IDS[i]}`);
+      }
+    }
+  });
+}
+
+test('a remapped action stays at its saved location when the rest of the layout adapts', () => {
+  const moved = { ...DEFAULT_MOBILE_CONTROL_LAYOUT, dash: { x: 0.7, y: 0.42 } };
+  assert.deepEqual(resolveMobileControlLayout(moved, metrics).dash, moved.dash);
+});
 
 test('defines and repairs every mobile combat control placement', () => {
   assert.deepEqual(Object.keys(DEFAULT_MOBILE_CONTROL_LAYOUT).sort(), [...MOBILE_CONTROL_IDS].sort());

@@ -11,13 +11,14 @@ export default function MobileJoystick({ onMove, placementStyle }: MobileJoystic
   const dragStart = useRef({ x: 0, y: 0 });
   const pointerIdRef = useRef<number | null>(null);
 
-  const MAX_RADIUS = 50; // Max movement distance of the knob in pixels
+  const maxRadius = useRef(36);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     e.preventDefault();
     
-    // Capture the pointer to track movements outside the joystick base container
+    if (pointerIdRef.current !== null || e.button !== 0) return;
+    maxRadius.current = Math.max(16, (e.currentTarget.clientWidth - 48) / 2);
     e.currentTarget.setPointerCapture(e.pointerId);
     pointerIdRef.current = e.pointerId;
     
@@ -27,7 +28,7 @@ export default function MobileJoystick({ onMove, placementStyle }: MobileJoystic
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isActive || pointerIdRef.current !== e.pointerId) return;
+    if (pointerIdRef.current !== e.pointerId) return;
     
     e.stopPropagation();
     e.preventDefault();
@@ -39,16 +40,16 @@ export default function MobileJoystick({ onMove, placementStyle }: MobileJoystic
     let clampedX = dx;
     let clampedY = dy;
 
-    if (distance > MAX_RADIUS) {
-      clampedX = (dx / distance) * MAX_RADIUS;
-      clampedY = (dy / distance) * MAX_RADIUS;
+    if (distance > maxRadius.current) {
+      clampedX = (dx / distance) * maxRadius.current;
+      clampedY = (dy / distance) * maxRadius.current;
     }
 
     setKnobOffset({ x: clampedX, y: clampedY });
     
     // Normalize coordinates to [-1, 1] range
-    const normX = clampedX / MAX_RADIUS;
-    const normY = clampedY / MAX_RADIUS;
+    const normX = clampedX / maxRadius.current;
+    const normY = clampedY / maxRadius.current;
     onMove(normX, normY, true);
   };
 
@@ -71,6 +72,10 @@ export default function MobileJoystick({ onMove, placementStyle }: MobileJoystic
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
+      onLostPointerCapture={handlePointerUp}
+      role="group"
+      aria-label="Movement joystick"
+      data-active={isActive}
       style={{ width: '120px', height: '120px', ...placementStyle }}
     >
       {/* Joystick Base Ring */}

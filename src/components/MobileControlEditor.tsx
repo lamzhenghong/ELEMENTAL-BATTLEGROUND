@@ -9,7 +9,8 @@ import {
   type MobileControlId,
   type MobileControlLayout,
   type MobileControlMetrics,
-  type MobileSafeInsets,
+  readMobileMetrics,
+  resolveMobileControlLayout,
 } from '../utils/mobileControlLayout';
 
 interface MobileControlEditorProps {
@@ -33,34 +34,6 @@ const cloneLayout = (layout: MobileControlLayout): MobileControlLayout => Object
   MOBILE_CONTROL_IDS.map(id => [id, { ...layout[id] }]),
 ) as MobileControlLayout;
 
-const readSafeInsets = (): MobileSafeInsets => {
-  const probe = document.createElement('div');
-  probe.style.cssText = [
-    'position:fixed',
-    'visibility:hidden',
-    'pointer-events:none',
-    'padding-top:env(safe-area-inset-top, 0px)',
-    'padding-right:env(safe-area-inset-right, 0px)',
-    'padding-bottom:env(safe-area-inset-bottom, 0px)',
-    'padding-left:env(safe-area-inset-left, 0px)',
-  ].join(';');
-  document.body.appendChild(probe);
-  const style = window.getComputedStyle(probe);
-  const insets = {
-    top: Number.parseFloat(style.paddingTop) || 0,
-    right: Number.parseFloat(style.paddingRight) || 0,
-    bottom: Number.parseFloat(style.paddingBottom) || 0,
-    left: Number.parseFloat(style.paddingLeft) || 0,
-  };
-  probe.remove();
-  return insets;
-};
-
-const getMetrics = (): MobileControlMetrics => ({
-  width: Math.max(1, window.innerWidth),
-  height: Math.max(1, window.innerHeight),
-  safeInsets: readSafeInsets(),
-});
 
 export default function MobileControlEditor({
   open,
@@ -78,18 +51,17 @@ export default function MobileControlEditor({
 
   useEffect(() => {
     if (!open) return;
-    const nextMetrics = getMetrics();
+    const nextMetrics = readMobileMetrics();
     setMetrics(nextMetrics);
-    setDraft(clampMobileControlLayout(cloneLayout(initialLayout), nextMetrics));
+    setDraft(cloneLayout(initialLayout));
     setSelectedId(null);
   }, [initialLayout, open]);
 
   useEffect(() => {
     if (!open) return;
     const handleResize = () => {
-      const nextMetrics = getMetrics();
+      const nextMetrics = readMobileMetrics();
       setMetrics(nextMetrics);
-      setDraft(current => clampMobileControlLayout(current, nextMetrics));
     };
     window.addEventListener('resize', handleResize);
     window.addEventListener('orientationchange', handleResize);
@@ -99,9 +71,10 @@ export default function MobileControlEditor({
     };
   }, [open]);
 
+  const resolved = useMemo(() => resolveMobileControlLayout(draft, metrics), [draft, metrics]);
   const validationErrors = useMemo(
-    () => getMobileControlLayoutErrors(draft, metrics),
-    [draft, metrics],
+    () => getMobileControlLayoutErrors(resolved, metrics),
+    [resolved, metrics],
   );
 
   if (!open) return null;
@@ -136,7 +109,7 @@ export default function MobileControlEditor({
         <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
-            onClick={() => setDraft(clampMobileControlLayout(cloneLayout(DEFAULT_MOBILE_CONTROL_LAYOUT), metrics))}
+            onClick={() => setDraft(cloneLayout(DEFAULT_MOBILE_CONTROL_LAYOUT))}
             className="flex min-h-10 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 text-[9px] font-black uppercase tracking-wider text-slate-200 active:scale-95"
           >
             <RotateCcw className="h-3.5 w-3.5" /> RESET DEFAULT
@@ -160,7 +133,7 @@ export default function MobileControlEditor({
       </div>
 
       {MOBILE_CONTROL_IDS.map(id => {
-        const rect = toMobileControlPixelRect(id, draft[id], metrics);
+        const rect = toMobileControlPixelRect(id, resolved[id], metrics);
         const selected = selectedId === id;
         return (
           <button

@@ -8,6 +8,7 @@ import './QuestCompletion.css';
 import SlidingTabMarker from './ui/SlidingTabMarker';
 
 interface SquadronQuestLedgerProps {
+  prioritizeRewards?: boolean;
   activeQuests: Quest[];
   completedQuestIds?: string[];
   onClaimQuestReward: (questId: string) => void;
@@ -15,11 +16,13 @@ interface SquadronQuestLedgerProps {
   layout: 'sidebar' | 'full';
 }
 
-export default function SquadronQuestLedger({ activeQuests, completedQuestIds, onClaimQuestReward, onClaimAllQuestRewards, layout }: SquadronQuestLedgerProps) {
+export default function SquadronQuestLedger({ activeQuests, completedQuestIds, onClaimQuestReward, onClaimAllQuestRewards, layout, prioritizeRewards }: SquadronQuestLedgerProps) {
   const reducedMotion = useReducedMotion();
   const { rows, announcement, requestClaims } = useQuestCompletionPresentation(activeQuests, completedQuestIds);
   const [showDescId, setShowDescId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'daily' | 'weekly' | 'normal'>(() => {
+    const ready = prioritizeRewards && activeQuests.find(quest => quest.completed);
+    if (ready) return ready.group === 'daily' || ready.group === 'weekly' ? ready.group : 'normal';
     if (activeQuests.some(q => q.group === 'daily' && !q.completed)) return 'daily';
     if (activeQuests.some(q => q.group === 'daily')) return 'daily';
     if (activeQuests.some(q => q.group === 'weekly' && !q.completed)) return 'weekly';
@@ -131,7 +134,7 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
                 className={`flex-1 py-1.5 text-[9px] font-black rounded uppercase tracking-wider transition-all cursor-pointer ${
                   isActive
                     ? 'bg-amber-400 text-slate-950 font-black shadow-sm'
-                    : 'text-slate-400 hover:text-slate-202 hover:bg-white/5'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
                 }`}
               >
                 {label} ({getTabCount(tab)})
@@ -200,8 +203,10 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
                             e.stopPropagation();
                             setShowDescId(showDescId === q.id ? null : q.id);
                           }}
-                          className="shrink-0 text-slate-500 hover:text-slate-350 p-0.5 transition-colors cursor-pointer"
-                          title="Show Description"
+                          className="grid size-11 place-items-center shrink-0 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+                          aria-expanded={showDescId === q.id}
+                          aria-label={`Details: ${q.name}`}
+                          title="Quest details"
                         >
                           <HelpCircle className="w-3 h-3" />
                         </button>
@@ -251,7 +256,7 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
                       <button
                         data-reward-source={`quest-${q.id}`}
                         onClick={() => handleClaimQuest(q.id)}
-                        className="bg-amber-400 hover:bg-amber-350 text-slate-950 text-[9px] font-black px-2.5 py-1 rounded-sm uppercase tracking-wider transition-all duration-150 transform hover:scale-105 active:scale-95 cursor-pointer"
+                        className="bg-amber-400 hover:bg-amber-300 text-slate-950 text-[9px] font-black px-2.5 py-1 rounded-sm uppercase tracking-wider transition-all duration-150 transform hover:scale-105 active:scale-95 cursor-pointer"
                       >
                         CLAIM NOW
                       </button>
@@ -322,7 +327,7 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
               className={`min-w-0 flex-1 py-2.5 px-1 sm:px-4 text-xs font-black rounded-lg uppercase tracking-widest transition-all cursor-pointer flex flex-wrap items-center justify-center gap-1.5 ${
                 isActive
                   ? 'bg-amber-400 text-slate-950 font-black shadow-[0_0_15px_rgba(251,191,36,0.35)]'
-                  : 'text-slate-400 hover:text-slate-202 hover:bg-white/5'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
               }`}
             >
               <span>{label}</span>
@@ -394,8 +399,10 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
                           e.stopPropagation();
                           setShowDescId(showDescId === q.id ? null : q.id);
                         }}
-                        className="shrink-0 text-slate-500 hover:text-slate-355 p-0.5 transition-colors cursor-pointer"
-                        title="Show Description"
+                        className="grid size-11 place-items-center shrink-0 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+                        aria-expanded={showDescId === q.id}
+                        aria-label={`Details: ${q.name}`}
+                        title="Quest details"
                       >
                         <HelpCircle className="w-3.5 h-3.5" />
                       </button>
@@ -435,7 +442,7 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
                     <span className="text-sky-400 font-black flex items-center gap-1 bg-sky-950/20 border border-sky-500/10 px-2.5 py-1 rounded font-mono">
                       <Sparkles className="w-3 h-3" /> +{q.rewardTokens}G
                     </span>
-                    <span className="text-slate-605 font-bold">•</span>
+                    <span className="text-slate-400 font-bold">•</span>
                     <span className="text-amber-400 font-black flex items-center gap-1 bg-amber-950/20 border border-amber-500/10 px-2.5 py-1 rounded font-mono">
                       <Coins className="w-3 h-3" /> +{q.rewardMora.toLocaleString()} Mora
                     </span>

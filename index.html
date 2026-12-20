@@ -4,10 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>ELEMENTAL BATTLEGROUND</title>
+    <meta name="theme-color" content="#02050c" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="icon" type="image/png" href="/icon-192.png" />
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // The motion library reads this at import time, before React can mount the recovery dialog.
+      if (typeof window.queueMicrotask !== 'function') {
+        window.queueMicrotask = function (callback) {
+          Promise.resolve().then(callback).catch(function (error) {
+            setTimeout(function () { throw error; }, 0);
+          });
+        };
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

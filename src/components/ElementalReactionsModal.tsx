@@ -116,7 +116,7 @@ export default function ElementalReactionsModal({ isOpen, onClose }: ElementalRe
         <div className="pt-4 border-t border-white/10 flex justify-end shrink-0">
           <button
             onClick={onClose}
-            className="w-full sm:w-auto bg-indigo-650 hover:bg-indigo-550 border border-indigo-500/20 text-white font-black text-xs uppercase tracking-widest px-6 py-3 rounded-xl cursor-pointer active:scale-95 transition-all text-center"
+            className="w-full sm:w-auto bg-indigo-700 hover:bg-indigo-600 border border-indigo-500/20 text-white font-black text-xs uppercase tracking-widest px-6 py-3 rounded-xl cursor-pointer active:scale-95 transition-all text-center"
           >
             Acknowledge & Close
           </button>

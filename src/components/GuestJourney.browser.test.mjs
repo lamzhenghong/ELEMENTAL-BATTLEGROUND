@@ -1,0 +1,200 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { chromium } from 'playwright';
+import { createServer } from 'vite';
+import { createInitialSaveState } from '../save/gameSave.ts';
+import { LOCAL_GAME_SAVE_KEY } from '../cloud/cloudLocalStorage.ts';
+
+// Measure the computed colors, including Tailwind's OKLCH palette. A misspelled
+// color utility otherwise silently inherits pale text on a bright selected tab.
+async function checkSelectedTab(tab) {
+  const ratio = await tab.evaluate(el => {
+    const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const luminance = color => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      if (a !== 255) throw new Error('Selected tab should have a solid fill: ' + el.textContent);
+      const linear = channel => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      return 0.2126 * linear(r / 255) + 0.7152 * linear(g / 255) + 0.0722 * linear(b / 255);
+    };
+    const style = getComputedStyle(el);
+    const fg = luminance(style.color);
+    const bg = luminance(style.backgroundColor);
+    return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+  });
+  assert.ok(ratio >= 4.5, 'Selected tab contrast: ' + ratio.toFixed(2));
+}
+
+// A pointer-events:none backdrop can obscure an entire screen without failing any click test.
+async function checkCyanAction(page, button) {
+  const png = await button.screenshot({ animations: 'disabled' });
+  const ratio = await page.evaluate(async base64 => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + base64;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    let bright = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 1] > 160 && data[i + 2] > 160 && data[i] < 150) bright++;
+    }
+    return bright / (image.width * image.height);
+  }, png.toString('base64'));
+  assert.ok(ratio > 0.45, 'The Ruins action must be painted above the menu backdrop, got ' + ratio);
+}
+
+test('guest journey: Rogue route, cancelled exit, summon results, focus and persistence', async t => {
+  const server = await createServer({
+    server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
+    logLevel: 'error',
+  });
+  t.after(() => server.close());
+  await server.listen();
+  const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
+  const browser = await chromium.launch({ headless: true, channel: process.env.BROWSER_CHANNEL });
+  t.after(() => browser.close());
+  await t.test('embedded browser with missing dialog and microtask APIs keeps the original save accessible', async () => {
+    const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
+    try {
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.addInitScript(key => {
+        localStorage.setItem(key, '{');
+        delete window.queueMicrotask;
+        delete HTMLDialogElement.prototype.showModal;
+      }, LOCAL_GAME_SAVE_KEY);
+      await page.goto(origin, { waitUntil: 'domcontentloaded' });
+      const warning = page.getByRole('dialog', { name: /could not read your save/i });
+      await warning.waitFor({ timeout: 25_000 });
+      await warning.getByRole('button', { name: 'Continue unsaved' }).click();
+      await page.getByRole('button', { name: /reopen save warning/i }).click();
+      await warning.waitFor();
+      assert.equal(await page.evaluate(key => localStorage.getItem(key), LOCAL_GAME_SAVE_KEY), '{');
+      assert.deepEqual(errors, []);
+    } finally {
+      await page.close();
+    }
+  });
+  await t.test('holding the joystick does not swallow a second finger on a hero or Pause', async () => {
+    const viewport = { width: 568, height: 320 };
+    const partyIds = ['marina', 'ignis'];
+    const save = { ...createInitialSaveState(), partyIds, unlockedCharacterIds: partyIds,
+      lastLoginDateStr: new Date().toDateString(), nextRewardUnlockTime: Date.now() + 86400000 };
+    const context = await browser.newContext({
+      viewport, screen: viewport, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
+      userAgent: 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36',
+      storageState: { cookies: [], origins: [{ origin, localStorage: [{ name: LOCAL_GAME_SAVE_KEY, value: JSON.stringify(save) }] }] },
+    });
+    try {
+      const page = await context.newPage();
+      page.setDefaultTimeout(15_000);
+      await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      await page.goto(origin, { waitUntil: 'domcontentloaded' });
+      const button = name => page.getByRole('button', { name });
+      await button(/play in full screen/i).tap();
+      await button(/start game/i).tap();
+      await page.getByRole('region', { name: 'Game home' }).getByRole('button', { name: 'Combat Arena', exact: true }).tap();
+      await button(/start battle/i).tap();
+      const joystick = page.getByRole('group', { name: 'Movement joystick' });
+      const second = page.getByTestId('touch-party-strip').getByRole('button').nth(1);
+      await second.waitFor();
+      const input = await context.newCDPSession(page);
+      const touch = (type, touchPoints) => input.send('Input.dispatchTouchEvent', { type, touchPoints });
+      const point = async (locator, id) => {
+        const box = await locator.boundingBox();
+        return { id, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      };
+      const stick = await point(joystick, 1);
+      const moving = { ...stick, x: stick.x + 25 };
+      const chord = async target => {
+        await touch('touchStart', [stick]);
+        await touch('touchMove', [moving]);
+        await touch('touchStart', [moving, await point(target, 2)]);
+        await touch('touchEnd', []);
+      };
+      await chord(second);
+      await second.and(page.locator('[aria-pressed="true"]')).waitFor({ timeout: 3000 });
+      assert.equal(await joystick.getAttribute('data-active'), 'false');
+      await chord(button(/^pause$/i));
+      await button(/^resume/i).waitFor({ timeout: 3000 });
+      assert.equal(await joystick.count(), 0);
+    } finally {
+      await context.close();
+    }
+  });
+  for (const mobile of [false, true]) {
+    await t.test(mobile ? 'landscape touch' : 'desktop', async () => {
+      const viewport = mobile ? { width: 667, height: 375 } : { width: 1366, height: 768 };
+      const game = { ...createInitialSaveState(), playerLevel: 10, playerExpMax: 1000, lastLoginDateStr: new Date().toDateString(),
+        nextRewardUnlockTime: Date.now() + 86400000 };
+      const context = await browser.newContext({
+        viewport, screen: viewport, reducedMotion: 'reduce', isMobile: mobile, hasTouch: mobile,
+        storageState: { cookies: [], origins: [{ origin, localStorage: [{ name: LOCAL_GAME_SAVE_KEY, value: JSON.stringify(game) }] }] },
+        ...(mobile ? { userAgent: 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36' } : {}),
+      });
+      try {
+        const page = await context.newPage();
+        page.setDefaultTimeout(25_000);
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        const hit = locator => mobile ? locator.tap() : locator.click();
+        const button = name => page.getByRole('button', { name });
+        const save = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)), LOCAL_GAME_SAVE_KEY);
+        await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+        await page.goto(origin, { waitUntil: 'domcontentloaded' });
+        if (mobile) await hit(button(/play in full screen/i));
+        await button(/start game/i).waitFor();
+        await page.getByText(/CONNECTING MATRIX/).waitFor({ state: 'hidden' });
+        await hit(button(/start game/i));
+        await page.getByRole('region', { name: 'Game home' }).waitFor();
+        await hit(page.locator('#dash_screen_inventory'));
+        await checkSelectedTab(page.locator('#inv_main_frame .menu-tab-rail button[aria-pressed="true"]').first());
+        await hit(page.locator('#dash_screen_story'));
+        await checkSelectedTab(button(/memory archive/i).locator('..').locator('button[aria-pressed="true"]').first());
+        await hit(page.locator('#dash_screen_dungeon'));
+        const enter = button(/enter the ruins/i);
+        await enter.waitFor();
+        await checkCyanAction(page, enter);
+        await hit(enter);
+        await checkCyanAction(page, button(/enter battle/i));
+        assert.equal(await page.getByRole('list', { name: 'Ruins route' }).getByRole('listitem').count(), 10);
+        const abandon = button(/abandon run/i);
+        await hit(abandon);
+        await hit(button(/^cancel$/i));
+        assert.equal(await abandon.evaluate(el => el === document.activeElement), true);
+        assert.equal((await save()).rogueRun.currentRoomIdx, 0);
+        await hit(page.locator('#dash_screen_wish'));
+        const rates = button(/summon rates/i);
+        await hit(rates);
+        const dialog = page.getByRole('dialog');
+        assert.match(await dialog.innerText(), /0\.5% base/);
+        assert.match(await dialog.innerText(), /5\.1% base/);
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'hidden' });
+        assert.equal(await rates.evaluate(el => el === document.activeElement), true);
+        const before = await save();
+        const ten = button(/summon x10/i);
+        await hit(ten);
+        await button('Confirm acquisitions').waitFor();
+        assert.equal(await dialog.locator('.summon-card').count(), 10);
+        assert.equal(await page.locator('[data-menu-feedback]').evaluate(el => el.inert), true);
+        await hit(button('Confirm acquisitions'));
+        assert.equal(await ten.evaluate(el => el === document.activeElement), true);
+        await page.reload();
+        const after = await save();
+        assert.equal(after.aetherGems, before.aetherGems - 1440);
+        assert.equal(after.stats.totalPulls, before.stats.totalPulls + 10);
+        assert.equal(after.rogueRun.currentRoomIdx, 0);
+        assert.deepEqual(errors, []);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+});

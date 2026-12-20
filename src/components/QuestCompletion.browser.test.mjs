@@ -99,7 +99,7 @@ before(async () => {
   });
   await server.listen();
   origin = 'http://127.0.0.1:' + server.httpServer.address().port;
-  browser = await chromium.launch({ headless: true, channel: process.env.QUEST_COMPLETION_BROWSER_CHANNEL || 'chrome' });
+  browser = await chromium.launch({ headless: true, channel: process.env.QUEST_COMPLETION_BROWSER_CHANNEL || process.env.BROWSER_CHANNEL });
 });
 after(async () => {
   await browser?.close();
@@ -138,8 +138,9 @@ test('real React cards stay mounted during the confirmed hold and do not replay 
   assert.equal(await page.evaluate(() => window.claimCalls.length), 1);
   await page.waitForTimeout(550);
   assert.equal(await page.locator('[data-quest-state="claimed"]').count(), 1);
-  await page.waitForTimeout(500);
-  assert.equal(await page.locator('[data-quest-id="a"]').count(), 0);
+  // Motion removes the node after the hold and its exit animation, not on a fixed frame.
+  await page.locator('[data-quest-id="a"]').waitFor({ state: 'detached', timeout: 2500 });
+  assert.equal(await page.evaluate(() => window.claimCalls.length), 1);
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -202,8 +203,7 @@ test('both layouts fit narrow viewports and reduced motion disables stamp and la
     if (process.env.QUEST_COMPLETION_SCREENSHOT_DIR && (width === 320 || width === 1280)) {
       await page.screenshot({ path: path.join(process.env.QUEST_COMPLETION_SCREENSHOT_DIR, 'QuestCompletion-' + layout + '-' + width + '.png'), fullPage: true });
     }
-    await page.waitForTimeout(1000);
-    assert.equal(await page.locator('[data-quest-id="a"]').count(), 0);
+    await page.locator('[data-quest-id="a"]').waitFor({ state: 'detached', timeout: 2500 });
     await page.close();
   }
 });
