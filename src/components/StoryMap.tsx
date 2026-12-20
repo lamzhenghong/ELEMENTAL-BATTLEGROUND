@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { Lock, Skull, Star } from 'lucide-react';
 import { storyRecordKey } from '../utils/storySettlement';
 import { getStageSpec } from '../data/storyStages';
@@ -30,6 +31,7 @@ export default function StoryMap({
   const artwork = getStoryArtwork(`chapter-${chapter}` as StoryBackgroundId);
   const location = getArenaLocation({ storyStageId: `${chapter}-1` });
   const finishedCount = stages.filter(stageId => completed.includes(stageId)).length;
+  const nextStage = stages.find(id => !completed.includes(id));
 
   const isUnlocked = (index: number) => {
     if (devCheatsEnabled) return true;
@@ -39,12 +41,12 @@ export default function StoryMap({
   };
 
   return (
-    <section className="relative isolate overflow-hidden rounded-lg border border-white/15 bg-[#070d16] shadow-inner" aria-label={`${location.name} campaign journey`}>
+    <section className="story-journey relative isolate overflow-hidden rounded-lg border border-white/15 bg-[#070d16] shadow-inner" aria-label={`${location.name} campaign journey`}>
       <img src={artwork.src} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover md:hidden" style={{ objectPosition: artwork.mobilePosition }} />
       <img src={artwork.src} alt="" loading="lazy" className="absolute inset-0 hidden h-full w-full object-cover md:block" style={{ objectPosition: artwork.desktopPosition }} />
-      <div className="absolute inset-0 bg-[#06101b]/75" />
+      <div className="absolute inset-0 bg-[#06101b]/40" />
       <div className="absolute inset-0 bg-gradient-to-t from-[#050b14]/95 via-transparent to-[#050b14]/60" />
-      <div className="relative z-10 flex items-center justify-between gap-3 border-b border-white/15 px-4 py-3 md:px-6">
+      <div className="relative z-10 bg-[#040b16]/60 flex items-center justify-between gap-3 border-b border-white/15 px-4 py-3 md:px-6">
         <div className="min-w-0">
           <p className="text-[10px] font-black uppercase tracking-widest text-white/70">{isHardMode ? 'Hard Story Campaign' : 'Story Campaign'} / Chapter {String(chapter).padStart(2, '0')}</p>
           <h4 className="mt-0.5 truncate font-display text-base font-black uppercase text-white md:text-xl">{location.name}</h4>
@@ -64,6 +66,7 @@ export default function StoryMap({
           const element = spec.enemies.find(enemy => enemy.element)?.element ?? 'Anemo';
           const nextDone = index < 4 && completed.includes(stageId);
           const nodeColor = done ? location.accent : boss ? '#f39c9c' : location.accent;
+          const next = unlocked && stageId === nextStage;
 
           return (
             <li key={stageId} className="relative flex min-w-0 items-center gap-3 py-2 md:flex-col md:gap-3 md:py-0">
@@ -75,23 +78,26 @@ export default function StoryMap({
               )}
               <button
                 type="button"
+                aria-current={next ? "step" : undefined}
                 disabled={!unlocked}
                 onClick={() => onSelectStage(stageId)}
                 aria-label={`${spec.name}, ${done ? `${stars} of 3 stars` : unlocked ? 'available' : 'locked'}`}
-                className={`relative z-10 flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-2 bg-[#0c1421]/90 shadow-lg transition-transform duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-white ${unlocked ? 'cursor-pointer hover:scale-105 active:scale-95' : 'cursor-not-allowed opacity-60'}`}
-                style={{ borderColor: unlocked ? nodeColor : '#64748b66', boxShadow: unlocked && done ? `0 0 16px ${location.accent}55` : undefined }}
+                className="story-node relative z-10 flex w-full items-center gap-3 text-left md:flex-col disabled:cursor-not-allowed"
+                style={{ '--node-color': unlocked ? nodeColor : '#627087' } as CSSProperties}
               >
+                <span className="story-node-icon flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-2 bg-[#0c1421]/95">
                 {!unlocked ? <Lock className="h-5 w-5 text-slate-400" /> : boss ? <Skull className="h-6 w-6" style={{ color: nodeColor }} /> : <ElementSigil element={element} className="h-6 w-6" />}
-              </button>
-              <div className="min-w-0 rounded border border-white/10 bg-[#07101b]/80 px-2.5 py-1.5 md:w-full md:max-w-[180px] md:text-center">
+                </span>
+              <span className="story-node-label min-w-0 rounded border border-white/10 bg-[#07101b]/90 px-2.5 py-1.5 md:w-full md:max-w-[180px] md:text-center">
                 <span className="block font-mono text-[10px] font-black uppercase tracking-wide" style={{ color: unlocked ? nodeColor : '#94a3b8' }}>
-                  {boss ? 'Boss Gate' : `Stage ${index + 1}`}{done ? ' / Cleared' : ''}
+                  {boss ? 'Boss Gate' : `Stage ${index + 1}`}{done ? ' / Cleared' : next ? ' / Next' : ''}
                 </span>
                 <span className="mt-0.5 block text-xs font-semibold leading-snug text-white/90 md:min-h-[2.25rem]">{spec.name}</span>
                 {unlocked && <span className="mt-1 flex gap-0.5 md:justify-center" aria-label={`${stars} of 3 stars`}>
                   {[1, 2, 3].map(star => <Star key={star} className={`h-3 w-3 ${star <= stars ? 'fill-amber-400 text-amber-400' : 'text-slate-500'}`} />)}
                 </span>}
-              </div>
+                </span>
+              </button>
             </li>
           );
         })}

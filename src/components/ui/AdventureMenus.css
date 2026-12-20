@@ -75,6 +75,31 @@
 .roster-tools button:is(:hover, [aria-expanded="true"]) { color: var(--menu-accent); border-color: currentColor; }
 .roster-tools button.clear-roster { color: #ffa6b4; }
 .roster-tools button:disabled { opacity: .55; cursor: not-allowed; }
+.roster-selection, #party-filter-panel fieldset > div, #party-filter-panel button, .roster-selection button {
+  display: flex; align-items: center; gap: 5px;
+}
+.roster-selection {
+  justify-content: space-between; margin-block: -9px; color: var(--menu-accent);
+  font-size: 11px; font-weight: 800; text-transform: uppercase;
+}
+.roster-selection button { min-height: 44px; color: #d2dded; flex: none; padding: 0 5px; }
+.roster-selection button:hover { color: white; }
+#party-filter-panel { display: grid; gap: 10px; padding-block: 10px; border-block: 1px solid #ffffff21; }
+#party-filter-panel fieldset { min-width: 0; }
+#party-filter-panel legend {
+  float: left; width: 80px; line-height: 44px; color: #a6bcd3; font-size: 11px; text-transform: uppercase; font-weight: 800;
+}
+#party-filter-panel fieldset > div { flex-wrap: wrap; }
+#party-filter-panel button {
+  justify-content: center; min-width: 44px; padding: 0 12px; background: #091322;
+  border: 1px solid #ffffff21; color: #c0cfe1; font-weight: 750;
+}
+#party-filter-panel button:hover { border-color: var(--menu-accent); }
+#party-filter-panel button[aria-pressed="true"] { background: var(--menu-accent); color: #001611; }
+@media (max-width: 760px) {
+  #party-filter-panel legend { width: 64px; font-size: 10px; }
+  #party-filter-panel button { font-size: 11px; padding: 0 8px; }
+}
 .roster-grid {
   display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 214px), 1fr));
 }

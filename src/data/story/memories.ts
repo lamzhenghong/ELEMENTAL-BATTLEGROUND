@@ -75,6 +75,14 @@ export const getMemoryUnlockIds = (stageId: string): string[] => [
   ...(MEMORY_UNLOCKS_BY_STAGE.get(stageId) ?? []),
 ];
 
+export function getMemoryRequirement(memoryId: string): string {
+  for (const [stage, memories] of MEMORY_UNLOCKS_BY_STAGE) {
+    if (!memories.includes(memoryId)) continue;
+    return stage.startsWith('char-') ? 'Clear Act ' + stage.split('-').at(-1) : 'Clear stage ' + stage;
+  }
+  return 'Clear the story encounter';
+}
+
 export const mergeUnlockedStoryMemories = (
   currentIds: readonly string[],
   stageId: string,

@@ -31,6 +31,9 @@ test('clearing a stage lights the route and unlocks the next stage', () => {
   assert.match(markup, /1 of 5 stages complete/);
   assert.match(markup, /Forest Entrance, 3 of 3 stars/);
   assert.match(markup, /Slime Ambush, available/);
+  assert.equal((markup.match(/aria-current="step"/g) ?? []).length, 1);
+  assert.match(markup, /<button[^>]*aria-current="step"[^>]*aria-label="Slime Ambush, available"[^>]*>[^]*?story-node-label/);
+  assert.match(markup, /<button[^>]*disabled=""[^>]*aria-label="Forgotten Ruins, locked"/);
 });
 
 test('hard mode uses hard progress and chapter artwork stays distinct', () => {

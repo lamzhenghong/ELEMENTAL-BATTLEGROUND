@@ -40,6 +40,12 @@ const campaignUnlockStages = Array.from({ length: 7 }, (_, chapterOffset) => {
 const characterUnlockStages = ['aurelia', 'kaelen', 'maelis', 'veyra']
   .flatMap((characterId) => [1, 2, 3].map((act) => `char-${characterId}-${act}`));
 const allUnlockStages = [...campaignUnlockStages, ...characterUnlockStages];
+for (const stage of allUnlockStages) {
+  for (const memory of getMemoryUnlockIds(stage)) {
+    const hint = stage.startsWith('char-') ? 'Clear Act ' + stage.at(-1) : 'Clear stage ' + stage;
+    assert.equal(memoryModule.getMemoryRequirement(memory), hint);
+  }
+}
 
 assert.deepEqual(
   allUnlockStages.flatMap(getMemoryUnlockIds).sort(),

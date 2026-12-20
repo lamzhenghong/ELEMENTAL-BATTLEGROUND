@@ -1,6 +1,8 @@
 import React from 'react';
 import { getStageSpec, getStoryModifier } from '../data/storyStages';
 import type { StoryChoiceSelections } from '../data/story';
+import { getStoryArtwork } from '../data/story/artwork';
+import type { StoryBackgroundId } from '../data/story/types';
 import { Star, X, ShieldAlert, Swords } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useGameOverlay } from './ui/useGameOverlay';
@@ -23,6 +25,7 @@ interface StoryStageProps {
 
 export default function StoryStage({ stageId, storyChoices, progress, previousStars, bestClearSecs, onDeploy, onClose, isHardMode }: StoryStageProps) {
   const spec = getStageSpec(stageId, storyChoices);
+  const chapterArt = getStoryArtwork(`chapter-${stageId.split('-')[0]}` as StoryBackgroundId);
   const location = 'location' in spec && typeof spec.location === 'string' ? spec.location : undefined;
   const modifier = spec.difficulty === 'Boss' ? undefined : getStoryModifier(stageId, storyChoices);
 
@@ -39,11 +42,9 @@ export default function StoryStage({ stageId, storyChoices, progress, previousSt
         initial={{ opacity: 0, scale: 0.95, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className="relative flex max-h-[calc(100dvh-1rem)] w-full max-w-md flex-col overflow-hidden rounded-lg border border-white/10 bg-slate-900 p-4 shadow-[0_0_50px_rgba(99,102,241,0.2)] sm:max-h-[calc(100dvh-2rem)] sm:p-5 md:p-6"
+        className="stage-briefing relative flex max-h-[calc(100dvh-1rem)] w-full max-w-md flex-col overflow-hidden rounded-lg border border-white/10 p-4 shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:p-5 md:p-6"
       >
-        {/* Glow corner decorations */}
-        <div className="absolute -top-12 -right-12 w-28 h-28 bg-indigo-600/20 rounded-full blur-2xl pointer-events-none" />
-        <div className="absolute -bottom-12 -left-12 w-28 h-28 bg-amber-500/15 rounded-full blur-2xl pointer-events-none" />
+        <img src={chapterArt.src} alt="" className="stage-briefing__art" />
 
         {/* Close Button */}
         <button
@@ -105,9 +106,9 @@ export default function StoryStage({ stageId, storyChoices, progress, previousSt
               <span className="text-slate-500 block text-[9.5px] uppercase font-bold">Stars Earned:</span>
               <div className="flex gap-0.5 items-center mt-0.5">
                 {[1, 2, 3].map((s) => (
-                  <Star 
+                  <Star
                     key={s} 
-                    className={`w-4 h-4 ${s <= previousStars ? 'text-amber-400 fill-amber-400 animate-pulse' : 'text-slate-600'}`} 
+                    className={`w-4 h-4 ${s <= previousStars ? 'text-amber-400 fill-amber-400' : 'text-slate-600'}`}
                   />
                 ))}
               </div>

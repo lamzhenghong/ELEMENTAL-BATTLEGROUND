@@ -30,7 +30,7 @@ assert.notEqual(partyStart, -1, 'party setup block should exist');
 assert.notEqual(partyEnd, -1, 'party setup block should have a stable end marker');
 
 const partyBlock = appSource.slice(partyStart, partyEnd);
-const filterStart = partyBlock.indexOf('Element, Weapon Class & Rarity Filter Panel');
+const filterStart = partyBlock.indexOf('id="party-filter-panel"');
 const damageSkinIndex = partyBlock.indexOf('Equipped Damage Skin');
 const searchIndex = partyBlock.indexOf("placeholder={t('search_placeholder', language)}");
 const unequipIndex = partyBlock.indexOf('Unequip All Heroes From Party');
@@ -47,10 +47,10 @@ assert.ok(
   searchIndex < unequipIndex,
   'party setup search should be above the unequip-all button',
 );
-assert.doesNotMatch(
-  partyBlock.slice(0, filterStart),
-  /placeholder=\{t\('search_placeholder', language\)\}/,
-  'party setup search should no longer live in the top header area',
+assert.ok(
+  filterStart > partyBlock.indexOf('aria-controls="party-filter-panel"') && filterStart > searchIndex &&
+    filterStart < partyBlock.indexOf('className="roster-grid"'),
+  'party filters should open below the search tools and above the hero grid',
 );
 
 console.log('forge cleanup and party search layout ok');

@@ -4,7 +4,7 @@ import { STORY_MEMORIES } from '../data/story';
 import type { StoryChoiceDefinition, StoryChoiceSelections, StoryScene } from '../data/story';
 import { PLAYABLE_CHARACTERS } from '../data/characters';
 import { ElementType, SaveState } from '../types';
-import { Star, ShieldAlert, Award, Swords, Sparkles, BookOpen, User, Flame, ArrowRight, Lock, Archive } from 'lucide-react';
+import { Star, Swords, BookOpen, User, ArrowRight, Lock, Archive, SlidersHorizontal, ChevronLeft, ChevronRight, X, CheckCircle2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import StoryMap from './StoryMap';
 import StoryStage from './StoryStage';
@@ -18,6 +18,9 @@ import StoryMemoryArchive from './StoryMemoryArchive';
 import CharacterRoleBadge from './CharacterRoleBadge';
 import PortraitEffectFrame from './PortraitEffectFrame';
 import SlidingTabMarker from './ui/SlidingTabMarker';
+import HeroPortrait from './ui/HeroPortrait';
+import { getCharacterBg } from '../data/heroArtwork';
+import './StoryJournal.css';
 import { personalizeCampaignScene } from '../utils/storyDialoguePersonalization';
 import { getStoryArtwork } from '../data/story/artwork';
 import { getArenaLocation } from '../utils/arenaLocation';
@@ -60,6 +63,7 @@ export default function StoryMode({
   // Character Stories Sub-state
   const [selectedCharId, setSelectedCharId] = useState<string | null>(null);
   const [storySearchQuery, setStorySearchQuery] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [storyRarityFilter, setStoryRarityFilter] = useState<'All' | 3 | 4 | 5>('All');
   const [storyElementFilter, setStoryElementFilter] = useState<'All' | ElementType>('All');
 
@@ -101,26 +105,6 @@ export default function StoryMode({
       behavior: 'smooth'
     });
   }, [activeTab, selectedChapter]);
-
-  // Helper: completion percentage of a chapter
-  const getChapterCompletionPct = (chapId: number) => {
-    const totalStages = 5;
-    const completedInChap = [1, 2, 3, 4, 5].filter((s) => {
-      const stageId = `${chapId}-${s}`;
-      return storyProgress.completedStages.includes(stageId);
-    }).length;
-    return Math.round((completedInChap / totalStages) * 100);
-  };
-
-  // Helper: total stars in a chapter
-  const getChapterStars = (chapId: number) => {
-    return [1, 2, 3].reduce((sum, s) => {
-      return sum + [1, 2, 3, 4, 5].reduce((innerSum, stg) => {
-        const rating = storyProgress.starRatings[`${chapId}-${stg}`] || 0;
-        return innerSum + (rating >= s ? 1 : 0);
-      }, 0);
-    }, 0);
-  };
 
   // Helper: check if a chapter is unlocked
   const isChapterUnlocked = (chapId: number) => {
@@ -242,6 +226,21 @@ export default function StoryMode({
     return matchesSearch && matchesRarity && matchesElement;
   });
 
+  const selectedHero = filteredStoryCharacters.find(hero => hero.id === selectedCharId) ?? filteredStoryCharacters[0];
+  const filterSummary = [
+    storyRarityFilter !== 'All' && `${storyRarityFilter} Star`,
+    storyElementFilter !== 'All' && storyElementFilter,
+  ].filter(Boolean).join(' / ');
+
+  const scrollChapters = (direction: number) => {
+    const strip = chapterStripRef.current;
+    if (!strip) return;
+    strip.scrollBy({
+      left: direction * strip.clientWidth * .8,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
+  };
+
   const handleChapterStripWheel = (event: React.WheelEvent<HTMLDivElement>) => {
     const strip = chapterStripRef.current;
     if (!strip) return;
@@ -259,7 +258,7 @@ export default function StoryMode({
   };
 
   return (
-    <div className="space-y-6 select-none relative">
+    <div className="story-journal select-none relative">
       {/* Cutscene overlay */}
       <AnimatePresence>
         {activeCutsceneScene && (
@@ -341,33 +340,34 @@ export default function StoryMode({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -15 }}
             key="camp_tab"
-            className="space-y-6"
-          >
+            className="story-campaign">
             {/* Chapters Slider Carousel */}
-            <div className="space-y-2">
-              <h4 className="text-[10px] font-black text-slate-500 uppercase tracking-widest block font-mono">
-                Select Campaign Chapter:
-              </h4>
+            <section aria-label="Chapter selection">
+              <div className="chapter-index">
+                <h4>Chapters <span>{String(selectedChapter).padStart(2, '0')} / {STORY_CHAPTERS.length}</span></h4>
+                <div>
+                  <button type="button" aria-label="Scroll to earlier chapters" onClick={() => scrollChapters(-1)}><ChevronLeft /></button>
+                  <button type="button" aria-label="Scroll to later chapters" onClick={() => scrollChapters(1)}><ChevronRight /></button>
+                </div>
+              </div>
               <div
                 ref={chapterStripRef}
                 role="region"
                 aria-label="Campaign chapters"
                 tabIndex={0}
                 onWheel={handleChapterStripWheel}
-                className="flex gap-4 overflow-x-auto overscroll-x-contain pb-3 scrollbar-none snap-x snap-mandatory"
+                className="chapter-strip flex gap-3 overflow-x-auto overscroll-x-contain scrollbar-none snap-x snap-mandatory"
               >
                 {STORY_CHAPTERS.map((chap) => {
                   const unlocked = isChapterUnlocked(chap.id);
                   const active = selectedChapter === chap.id;
-                  const completionPct = getChapterCompletionPct(chap.id);
-                  const stars = getChapterStars(chap.id);
-
-                  let blockClass = 'border-white/5 bg-slate-900/40 text-slate-500';
-                  if (unlocked) {
-                    blockClass = active
-                      ? 'border-indigo-500 bg-indigo-950/20 text-white shadow-[0_0_15px_rgba(99,102,241,0.15)] ring-1 ring-indigo-500/20'
-                      : 'border-slate-800/80 bg-slate-900/60 text-slate-300 hover:border-slate-700';
-                  }
+                  // Choosing another chapter always returns to its Normal route.
+                  const hard = active && isHardMode;
+                  const completed = hard ? storyProgress.hardModeCompletedStages : storyProgress.completedStages;
+                  const stages = [1, 2, 3, 4, 5].map(number => `${chap.id}-${number}`);
+                  const cleared = stages.filter(id => completed.includes(id)).length;
+                  const stars = stages.reduce((sum, id) => sum + (storyProgress.starRatings[storyRecordKey(id, hard)] || 0), 0);
+                  const accent = getArenaLocation({ storyStageId: stages[0] }).accent;
 
                   return (
                     <button
@@ -384,46 +384,31 @@ export default function StoryMode({
                         setSelectedChapter(chap.id);
                         AetheriaAudioEngine.playClick();
                       }}
-                      className={`relative isolate w-[250px] sm:w-[260px] shrink-0 snap-center overflow-hidden p-4 rounded-xl border flex flex-col text-left justify-between gap-3 transition-all select-none ${blockClass} ${
-                        unlocked ? 'cursor-pointer active:scale-95' : 'cursor-not-allowed opacity-50'
-                      }`}
+                      className="chapter-tile relative isolate w-[250px] sm:w-[260px] shrink-0 snap-center overflow-hidden text-left"
+                      style={{ '--chapter-color': hard ? '#ff9d98' : accent } as React.CSSProperties}
                     >
-                      <img src={getStoryArtwork(`chapter-${chap.id}` as StoryBackgroundId).src} alt="" loading="lazy" className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-35" />
-                      <span className="pointer-events-none absolute inset-0 bg-[#050b15]/70" />
-                      <div className="relative space-y-1">
-                        <div className="flex justify-between items-center text-[9px] font-mono">
-                          <span>CHAPTER {String(chap.id).padStart(2, '0')}</span>
-                          {!unlocked && <Lock className="w-3 h-3 text-red-500" />}
-                        </div>
-                        <h5 className="font-extrabold text-xs truncate uppercase font-display leading-tight">
-                          {chap.title}
-                        </h5>
-                      </div>
-
-                      {unlocked && (
-                        <div className="relative space-y-2">
-                          <div className="flex justify-between items-center text-[9px] font-mono text-slate-400">
-                            <span>Stars: {stars}/15</span>
-                            <span>{completionPct}% Complete</span>
-                          </div>
-                          {/* Mini Progress Bar */}
-                          <div className="w-full bg-slate-950 rounded-full h-1 overflow-hidden">
-                            <div 
-                              className="h-full transition-all duration-350"
-                              style={{ width: `${completionPct}%`, backgroundColor: getArenaLocation({ storyStageId: `${chap.id}-1` }).accent }}
-                            />
-                          </div>
-                        </div>
-                      )}
+                      <img src={getStoryArtwork(`chapter-${chap.id}` as StoryBackgroundId).src} alt="" loading="lazy" />
+                      <span className="chapter-tile__number">
+                        {hard ? 'Hard ' : ''}Chapter {String(chap.id).padStart(2, '0')}
+                        {!unlocked && <Lock size={14} aria-hidden="true" />}
+                      </span>
+                      <strong>{chap.title}</strong>
+                      {unlocked ? (
+                        <span className="chapter-tile__progress">
+                          <Star size={13} fill="currentColor" aria-label="Stars" /> {stars}/15
+                          <span>{cleared}/5 stages</span>
+                        </span>
+                      ) : <span className="chapter-tile__requirement">Clear stage {chap.id - 1}-5</span>}
+                      <span className="chapter-tile__track" aria-hidden="true"><span style={{ width: `${cleared * 20}%` }} /></span>
                     </button>
                   );
                 })}
               </div>
-            </div>
+            </section>
 
             {/* Campaign map screen container */}
             <div className="space-y-4">
-              <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
+              <div className="chapter-summary">
                 <div>
                   <h3 className="text-xl font-black text-white font-display uppercase tracking-wide">
                     Chapter {selectedChapter}: {STORY_CHAPTERS[selectedChapter - 1]?.title}
@@ -434,8 +419,8 @@ export default function StoryMode({
                 </div>
 
                 {/* Hard Mode Toggle */}
-                <div className="flex items-center gap-2 bg-slate-900 border border-white/10 px-3 py-1.5 rounded-xl shadow">
-                  <span className="text-[10px] font-mono uppercase text-slate-400">Campaign Difficulty:</span>
+                <div className="chapter-difficulty">
+                  <span>{isHardMode ? 'Hard' : 'Normal'}</span>
                   <button
                     disabled={Boolean(hardBlocker)}
                     aria-pressed={isHardMode}
@@ -449,7 +434,7 @@ export default function StoryMode({
                         : 'border-indigo-400/50 bg-indigo-950 text-indigo-100'
                     }`}
                   >
-                    {hardBlocker ?? (isHardMode ? 'Hard Mode Active' : 'Switch to Hard Mode')}
+                    {hardBlocker ?? (isHardMode ? 'Switch to Normal' : 'Switch to Hard Mode')}
                   </button>
                 </div>
               </div>
@@ -474,17 +459,16 @@ export default function StoryMode({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -15 }}
             key="char_tab"
-            className="grid grid-cols-1 md:grid-cols-4 gap-6"
+            className="hero-journal"
           >
             {/* Left Column: owned character list */}
-            <div className="space-y-2 max-h-[450px] overflow-y-auto pr-1">
-              <h4 className="text-[9.5px] font-black text-slate-500 uppercase tracking-widest block font-mono px-2">
-                Select Owned Character ({filteredStoryCharacters.length}/{ownedCharacters.length}):
-              </h4>
-              <div className="bg-slate-950/45 border border-white/5 rounded-xl p-2 space-y-2">
+            <div className="story-roster">
+              <h4>Heroes <span>{filteredStoryCharacters.length}/{ownedCharacters.length}</span></h4>
+              <div className="story-filters">
                 <div className="relative">
                   <input
                     type="text"
+                    aria-label="Search character stories"
                     value={storySearchQuery}
                     onChange={(e) => setStorySearchQuery(e.target.value)}
                     placeholder="Search character stories..."
@@ -500,15 +484,22 @@ export default function StoryMode({
                       className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-black text-slate-500 transition-colors hover:text-slate-200"
                       aria-label="Clear character story search"
                     >
-                      X
+                      <X size={16} aria-hidden="true" />
                     </button>
                   )}
                 </div>
-                <div className="flex flex-wrap gap-1">
+                <button type="button" className="story-filter-toggle" aria-expanded={filtersOpen}
+                  aria-controls="story-filter-options" aria-label={filterSummary ? 'Filters: ' + filterSummary : 'Filters'}
+                  onClick={() => setFiltersOpen(open => !open)}>
+                  <SlidersHorizontal size={15} aria-hidden="true" /> {filterSummary || 'Filters'}
+                </button>
+                <div id="story-filter-options" className="story-filter-options">
+                  <div className="flex flex-wrap gap-1" role="group" aria-label="Rarity">
                   {(['All', 5, 4, 3] as const).map((rarity) => (
                     <button
                       key={rarity}
                       type="button"
+                      aria-pressed={storyRarityFilter === rarity}
                       onClick={() => {
                         setStoryRarityFilter(rarity);
                         AetheriaAudioEngine.playClick();
@@ -523,11 +514,12 @@ export default function StoryMode({
                     </button>
                   ))}
                 </div>
-                <div className="flex flex-wrap gap-1">
+                <div className="flex flex-wrap gap-1" role="group" aria-label="Element">
                   {(['All', 'Pyro', 'Hydro', 'Cryo', 'Electro', 'Anemo', 'Geo', 'Dendro'] as const).map((element) => (
                     <button
                       key={element}
                       type="button"
+                      aria-pressed={storyElementFilter === element}
                       onClick={() => {
                         setStoryElementFilter(element);
                         AetheriaAudioEngine.playClick();
@@ -541,30 +533,23 @@ export default function StoryMode({
                       {element}
                     </button>
                   ))}
+                  </div>
                 </div>
               </div>
-              <div className="space-y-1.5">
-                {filteredStoryCharacters.length === 0 && (
-                  <div className="rounded-xl border border-white/5 bg-black/25 p-4 text-center text-[10px] font-mono uppercase tracking-wider text-slate-500">
-                    No character stories match this search.
-                  </div>
-                )}
+              <div className="story-roster__list" aria-label="Story heroes" role="group">
                 {filteredStoryCharacters.map((char) => {
-                  const isSelected = selectedCharId === char.id;
+                  const isSelected = selectedHero?.id === char.id;
                   const completedCount = storyProgress.completedCharacterStoryActs[char.id] || 0;
 
                   return (
                     <button
                       key={char.id}
+                      type="button" aria-pressed={isSelected}
                       onClick={() => {
                         setSelectedCharId(char.id);
                         AetheriaAudioEngine.playClick();
                       }}
-                      className={`w-full text-left p-3 rounded-xl border flex items-center justify-between transition-all ${
-                        isSelected
-                          ? 'bg-slate-800 border-indigo-500 shadow-md text-white'
-                          : 'bg-slate-900/60 border-white/5 text-slate-400 hover:text-slate-200 hover:bg-slate-900/80'
-                      }`}
+                      className="story-hero"
                     >
                       <div className="flex items-center gap-2">
                         <PortraitEffectFrame
@@ -572,15 +557,14 @@ export default function StoryMode({
                           element={char.element}
                           unlockedPortraits={saveState.characterPortraits || {}}
                           characterIsUnlocked={saveState.unlockedCharacterIds.includes(char.id)}
-                          className={`w-8 h-8 rounded-lg flex items-center justify-center text-slate-950 font-black text-xs ${char.avatarPlaceholder}`}
+                          className={`w-11 h-11 shrink-0 rounded-lg flex items-center justify-center text-slate-950 font-black text-xs ${char.avatarPlaceholder}`}
                         >
-                          {char.name.charAt(0)}
+                          <HeroPortrait hero={char} />
                         </PortraitEffectFrame>
-                        <div>
-                          <div className="font-extrabold text-xs block">{char.name}</div>
-                          <CharacterRoleBadge role={char.role} compact className="mt-1" />
-                          <span className="text-[8.5px] font-mono block opacity-80 uppercase text-amber-400">
-                            Acts Cleared: {completedCount}/3
+                        <div className="min-w-0">
+                          <strong>{char.name}</strong>
+                          <span className="story-hero__acts">
+                            <CharacterRoleBadge role={char.role} compact /> Acts {completedCount}/3
                           </span>
                         </div>
                       </div>
@@ -592,9 +576,9 @@ export default function StoryMode({
             </div>
 
             {/* Right Column: Character Acts detail sheet */}
-            <div className="md:col-span-3">
-              {selectedCharId ? (() => {
-                const char = PLAYABLE_CHARACTERS.find((c) => c.id === selectedCharId)!;
+            <div className="min-w-0">
+              {selectedHero ? (() => {
+                const char = selectedHero;
                 const completedCount = storyProgress.completedCharacterStoryActs[char.id] || 0;
 
                 const acts = [
@@ -604,20 +588,16 @@ export default function StoryMode({
                 ];
 
                 return (
-                  <div className="glass-hud p-6 rounded-2xl border border-white/10 space-y-6">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-xl font-black text-white font-display uppercase tracking-wide">
-                          {char.name}'s Character Story Acts
-                        </h3>
-                        <CharacterRoleBadge role={char.role} />
+                  <div className="story-acts">
+                    <header className="story-hero-art">
+                      <img src={getCharacterBg(char.id, char.element)} alt="" />
+                      <div>
+                        <span>{char.title}</span>
+                        <h3>{char.name}</h3>
+                        <p>{char.element} / {char.weaponType}</p>
                       </div>
-                      <p className="text-xs text-slate-400">
-                        Fight through a character's memories for Mora and Gems.
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-4">
+                    </header>
+                    <div className="story-act-list">
                       {acts.map((act) => {
                         const isUnlocked = completedCount >= act.index - 1 || devCheatsEnabled;
                         const isCompleted = completedCount >= act.index;
@@ -635,17 +615,10 @@ export default function StoryMode({
                         return (
                           <div
                             key={act.index}
-                            className={`p-4 rounded-xl border flex flex-col md:flex-row justify-between items-start md:items-center gap-4 transition-colors ${cardClass}`}
+                            className={`story-act ${cardClass}`}
                           >
                             <div className="space-y-2">
-                              <h4 className="font-extrabold text-sm flex items-center gap-2 font-display uppercase tracking-wide">
-                                <span>{act.title}</span>
-                                {isCompleted && (
-                                  <span className="text-[8px] bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 font-bold px-1.5 py-0.2 rounded uppercase">
-                                    CLEARED
-                                  </span>
-                                )}
-                              </h4>
+                              <h4 className="font-extrabold text-sm font-display uppercase">{act.title}</h4>
                               <div className="flex flex-wrap gap-1.5 text-[9px] font-black uppercase tracking-wide font-mono">
                                 <span className="rounded border border-indigo-500/25 bg-indigo-500/10 px-2 py-1 text-indigo-300">
                                   {act.encounterType}
@@ -665,17 +638,17 @@ export default function StoryMode({
                               !isCompleted ? (
                                 <button
                                   onClick={() => handlePlayCharStoryAct(char.id, act.index)}
-                                  className="py-2 px-4 bg-indigo-700 hover:bg-indigo-600 text-white font-black text-[10px] uppercase tracking-widest rounded-lg transition-all cursor-pointer shrink-0"
+                                  className="play-story-act"
                                 >
-                                  ⚔️ Play Act
+                                  <Swords size={16} aria-hidden="true" /> Play Act
                                 </button>
                               ) : (
-                                <span className="text-[10px] text-slate-500 font-bold font-mono uppercase shrink-0">
-                                  ✓ Cleared
+                                <span className="story-act-done">
+                                  <CheckCircle2 size={16} aria-hidden="true" /> Cleared
                                 </span>
                               )
                             ) : (
-                              <div className="flex items-center gap-1 text-[10px] text-slate-600 font-bold font-mono uppercase shrink-0">
+                              <div className="flex items-center gap-1 text-[10px] text-slate-400 font-bold font-mono uppercase shrink-0">
                                 <Lock className="w-3.5 h-3.5" />
                                 <span>Locked</span>
                               </div>
@@ -687,9 +660,9 @@ export default function StoryMode({
                   </div>
                 );
               })() : (
-                <div className="glass-hud p-12 rounded-2xl border border-white/5 text-center text-slate-500 italic text-xs font-mono uppercase">
-                  Select a character on the left sidebar to unlock their story acts
-                </div>
+                <p className="story-no-results" aria-live="polite">
+                  {ownedCharacters.length ? 'No character stories match this search.' : 'Unlock a hero to open their story.'}
+                </p>
               )}
             </div>
           </motion.div>
