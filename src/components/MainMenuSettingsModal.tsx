@@ -2,6 +2,8 @@ import { CheckCircle2, Gamepad2, X } from 'lucide-react';
 import type { UiThemeId } from '../types';
 import { UI_THEMES } from '../utils/uiThemes';
 
+import VersionBadge from './ui/VersionBadge';
+
 interface MainMenuSettingsModalProps {
   open: boolean;
   bgmVolume: number;
@@ -51,9 +53,9 @@ export default function MainMenuSettingsModal({
     }}>
       <section role="dialog" aria-modal="true" aria-labelledby="main-menu-settings-title" className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-white/10 bg-[#07111f] shadow-2xl scrollbar-none">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-white/10 bg-[#07111f]/95 px-4 py-4 backdrop-blur sm:px-6">
-          <div>
-            <p className="font-mono text-[9px] font-black uppercase tracking-[0.22em] text-cyan-400">Dawning Core</p>
+          <div className="flex flex-wrap items-center gap-3">
             <h2 id="main-menu-settings-title" className="text-base font-black uppercase tracking-wider text-white">Settings</h2>
+            <VersionBadge />
           </div>
           <button type="button" onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-400 hover:text-white" aria-label="Close settings">
             <X className="h-4 w-4" />

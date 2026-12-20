@@ -3,18 +3,20 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import './components/ui/MenuPolish.css';
+import './components/ui/AdventureMenus.css';
 import './components/combat/CombatHud.css';
 import './components/combat/BattleCinematic.css';
-import { GAME_VERSION } from './config/gameVersion';
+import { GAME_BUILD, GAME_VERSION } from './config/gameVersion';
+import { getInitialScreen } from './utils/gameUpdate';
 
-console.log(`RPG GAME: Version ${GAME_VERSION}`);
+console.log(`Elemental Battleground v${GAME_VERSION} (${GAME_BUILD})`);
 
-// Let the worker update on the next navigation. Never reload during play.
 const CharacterKitTestPage = lazy(() => import('./components/CharacterKitTestPage.tsx'));
 const isCharacterKitTestRoute = window.location.pathname === '/kit-test';
+const initialScreen = isCharacterKitTestRoute ? 'menu' : getInitialScreen();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {isCharacterKitTestRoute ? <Suspense fallback="Loading character kit..."><CharacterKitTestPage /></Suspense> : <App />}
+    {isCharacterKitTestRoute ? <Suspense fallback="Loading character kit..."><CharacterKitTestPage /></Suspense> : <App initialScreen={initialScreen} />}
   </StrictMode>,
 );

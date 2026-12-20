@@ -19,6 +19,7 @@ import {
   type UiThemeDefinition
 } from '../utils/uiThemes';
 import { UsernameSettingsPanel } from './UsernameSettingsPanel';
+import VersionBadge from './ui/VersionBadge';
 
 type CloudAccountController = ReturnType<typeof useCloudAccount>;
 
@@ -112,14 +113,18 @@ export default function InGameSettingsModal({
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.9, y: -20 }}
             className={`max-w-md w-full border rounded-2xl shadow-2xl relative flex flex-col ${activeUiTheme.panelClass}`}
-            style={{ maxHeight: '90vh' }}
+            style={{ maxHeight: '90dvh' }}
+            role="dialog" aria-modal="true" aria-label="Settings"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex justify-between items-center border-b border-white/10 px-6 py-4 shrink-0">
-              <h3 className="text-sm font-black text-slate-100 uppercase tracking-widest font-display flex items-center gap-2">
-                <LayoutGrid className={`w-4 h-4 ${activeUiTheme.iconClass}`} />
-                Aetheria Settings Control
-              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-black text-slate-100 uppercase tracking-widest font-display flex items-center gap-2">
+                  <LayoutGrid className={`w-4 h-4 ${activeUiTheme.iconClass}`} />
+                  Settings
+                </h3>
+                <VersionBadge />
+              </div>
               <button
                 onClick={onClose}
                 className="p-1 px-2 text-slate-400 hover:text-white bg-white/5 rounded hover:bg-white/10 transition-colors text-xs font-black cursor-pointer"
@@ -130,7 +135,7 @@ export default function InGameSettingsModal({
 
             <div className="overflow-y-auto flex-1 px-6 py-4 space-y-5 font-sans">
               <div className="bg-slate-950 p-4 rounded-xl border border-white/5 space-y-3">
-                <span className={`text-[9px] font-mono tracking-wider uppercase font-black block ${activeUiTheme.textClass}`}>Player Analytics</span>
+                <span className={`text-[9px] font-mono tracking-wider uppercase font-black block ${activeUiTheme.textClass}`}>Player records</span>
                 <button
                   type="button"
                   onClick={onOpenPlayerStats}
@@ -142,10 +147,10 @@ export default function InGameSettingsModal({
               </div>
 
               <div className="bg-slate-950 p-4 rounded-xl border border-white/5 space-y-4">
-                <span className={`text-[9px] font-mono tracking-wider uppercase font-black block ${activeUiTheme.textClass}`}>SYSTEM HARDWARE CONTROLS</span>
+                <span className={`text-[9px] font-mono tracking-wider uppercase font-black block ${activeUiTheme.textClass}`}>Audio</span>
 
                 <div className="flex justify-between items-center border-b border-white/5 pb-3">
-                  <span className="text-[11px] text-slate-300 uppercase font-bold">Simulator sound effects</span>
+                  <span className="text-[11px] text-slate-300 uppercase font-bold">Sound effects</span>
                   <button
                     onClick={onToggleMuteSfx}
                     className={`p-1.5 px-3 rounded text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer ${
@@ -339,7 +344,7 @@ export default function InGameSettingsModal({
                 </div>
 
                 <div className="space-y-1.5">
-                  <span className="text-[11px] text-slate-300 uppercase font-bold block">Combat Speed Multiplier</span>
+                  <span className="text-[11px] text-slate-300 uppercase font-bold block">Combat speed</span>
                   <div className="flex gap-1.5">
                     {[1, 1.5, 2].map((speed) => (
                       <button

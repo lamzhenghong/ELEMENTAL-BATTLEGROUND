@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Quest } from '../types';
-import { CheckCircle2, Circle, Sparkles, Coins, Trophy, HelpCircle } from 'lucide-react';
+import { CheckCircle2, Circle, Sparkles, Coins, Trophy, Clock, HelpCircle } from 'lucide-react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { AetheriaAudioEngine } from '../utils/audio';
 import { QuestCompletionAnnouncement, QuestCompletionStamp, useQuestCompletionPresentation } from './QuestCompletionPresentation';
@@ -96,14 +96,14 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
 
   if (layout === 'sidebar') {
     return (
-      <div className="quest-completion-ledger min-w-0 bg-[#0b0f19]/70 border-l-4 border-l-amber-400 border-y border-r border-white/10 p-5 rounded-r-xl shadow-[0_4px_30px_rgba(0,0,0,0.4)] backdrop-blur-md flex flex-col gap-4">
+      <div className="quest-completion-ledger quest-tracker min-w-0 bg-[#0b0f19]/70 border-l-4 border-l-amber-400 border-y border-r border-white/10 p-5 rounded-r-xl shadow-[0_4px_30px_rgba(0,0,0,0.4)] backdrop-blur-md flex flex-col gap-4">
         <QuestCompletionAnnouncement announcement={announcement} />
         {/* Header */}
         <div className="flex flex-wrap gap-2 items-center justify-between border-b border-white/10 pb-2">
           <div className="flex items-center gap-2">
             <div className="w-1.5 h-3.5 bg-amber-400 rounded-sm"></div>
             <h3 className="text-[11px] font-black text-amber-400 uppercase tracking-widest leading-none font-display">
-              Squadron Quest Ledger ({activeQuests.length} Remaining)
+                Quest Log ({activeQuests.length})
             </h3>
           </div>
           {claimableCount > 0 ? (
@@ -283,23 +283,10 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
 
   // Full Screen / Wide Layout (for Quest tab)
   return (
-    <div className="quest-completion-ledger min-w-0 bg-[#0b0f19]/80 border border-white/10 p-6 md:p-8 rounded-2xl shadow-[0_4px_30px_rgba(0,0,0,0.5)] backdrop-blur-md flex flex-col gap-6">
+    <div className="menu-sheet quests-sheet quest-completion-ledger min-w-0 bg-[#0b0f19]/80 border border-white/10 p-6 md:p-8 rounded-2xl shadow-[0_4px_30px_rgba(0,0,0,0.5)] backdrop-blur-md flex flex-col gap-6">
       <QuestCompletionAnnouncement announcement={announcement} />
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-white/10 pb-4 gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-2.5 h-6 bg-amber-400 rounded-sm shadow-[0_0_10px_rgba(251,191,36,0.5)]"></div>
-          <div className="min-w-0">
-            <h2 className="text-xl font-black text-[#f8fafc] uppercase tracking-widest leading-none font-display flex items-center gap-2">
-              <Trophy className="w-5 h-5 text-amber-400 shrink-0" />
-              Squadron Quest Ledger
-            </h2>
-            <p className="text-[10px] text-slate-400 font-mono uppercase tracking-widest mt-1">
-              Active Objectives Remaining: {activeQuests.length}
-            </p>
-          </div>
-        </div>
-
+      <div className="section-mast">
+        <h2><Trophy /> Quest Log <small>{activeQuests.length} objectives</small></h2>
         <div className="flex items-center gap-3">
           {claimableCount > 0 && (
             <button
@@ -342,7 +329,7 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
 
       {activeTab !== 'normal' && (
         <div className="flex items-center gap-1.5 text-[10.5px] font-mono text-amber-400 bg-amber-500/10 border border-amber-500/25 px-3.5 py-2.5 rounded-xl justify-center w-full max-w-lg shadow-sm">
-          <span className="animate-pulse">🕒</span>
+          <Clock size={14} aria-hidden="true" />
           <span className="font-bold uppercase tracking-wider">
             {activeTab === 'daily' ? 'Daily Reset In:' : 'Weekly Reset In:'}
           </span>
@@ -368,6 +355,7 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
                 transition={{ duration: reducedMotion ? 0 : 0.2 }}
                 data-quest-id={q.id}
                 data-quest-state={claimed ? 'claimed' : 'active'}
+              data-ready={q.completed && !claimed}
                 className="quest-completion-card p-5 bg-black/40 rounded-xl border border-white/5 flex flex-col gap-4 relative overflow-hidden group hover:border-white/10 transition-colors"
               >
                 <div className="flex justify-between items-start gap-4">

@@ -7,7 +7,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { PLAYABLE_CHARACTERS } from '../data/characters';
 import { PlayableCharacter, Weapon, InventoryItem, ElementType, Artifact, ArtifactSlot, ArtifactSet } from '../types';
-import { Shield, Sparkles, Coins, Star, StarOff, ArrowUpCircle, BookOpen, Smile, User, Flame, Droplet, Snowflake, Zap, Wind, Leaf, Search, Layers, Lock, Unlock, Trash2, Heart, Clock, Sword } from 'lucide-react';
+import { Hammer, Shield, Sparkles, Coins, Star, StarOff, ArrowUpCircle, BookOpen, Smile, User, Flame, Droplet, Snowflake, Zap, Wind, Leaf, Search, Layers, Lock, Unlock, Trash2, Heart, Clock, Sword } from 'lucide-react';
 import { AetheriaAudioEngine } from '../utils/audio';
 import SlidingTabMarker from './ui/SlidingTabMarker';
 import { LanguageType, t } from '../utils/i18n';
@@ -32,6 +32,7 @@ import PortraitEffectFrame from './PortraitEffectFrame';
 import CharacterProgressionPresentation, { type CharacterProgressionStats } from './CharacterProgressionPresentation';
 import ArtifactSetProgress from './artifacts/ArtifactSetProgress';
 import ArtifactSlotIcon from './artifacts/ArtifactSlotIcon';
+import HeroPortrait from './ui/HeroPortrait';
 import {
   getArtifactSetProgress,
   getPrimaryIncompleteSet,
@@ -551,16 +552,9 @@ export default function InventoryManager({
   ) : null;
 
   return (
-    <div className="bg-[#0b0f19]/85 border border-white/10 rounded-xl overflow-hidden h-full flex flex-col min-h-[600px] shadow-[0_10px_40px_rgba(0,0,0,0.6)] backdrop-blur-md" id="inv_main_frame">
-      {/* Header bar */}
-      <div className="bg-black/40 p-3 lg:p-5 border-b border-white/10 flex flex-wrap justify-between items-center gap-2">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <span className="w-3 h-3 rounded-full bg-cyan-400 animate-pulse"></span>
-            <h2 className="text-lg font-black text-slate-100 uppercase tracking-widest font-display">Forge</h2>
-          </div>
-        </div>
-
+    <div className="menu-sheet forge-sheet bg-[#0b0f19]/85 border border-white/10 rounded-xl overflow-hidden h-full flex flex-col min-h-[600px] shadow-[0_10px_40px_rgba(0,0,0,0.6)] backdrop-blur-md" id="inv_main_frame">
+      <div className="section-mast">
+        <h2><Hammer /> Forge</h2>
         {/* Currency summary & triggers */}
         <div className="flex flex-wrap items-center gap-4">
           <div className="bg-black/30 border border-white/10 px-4 py-2 rounded-lg flex items-center gap-2.5">
@@ -892,7 +886,8 @@ export default function InventoryManager({
                           AetheriaAudioEngine.playClick();
                           setWeaponSearchQuery(''); // Reset search for smoothness
                         }}
-                        className={`w-full text-left p-4 rounded-xl border flex items-center justify-between transition-all cursor-pointer relative overflow-hidden ${
+                        aria-pressed={isSelected}
+                        className={`forge-hero w-full text-left p-4 rounded-xl border flex items-center justify-between transition-all cursor-pointer relative overflow-hidden ${
                           isSelected
                             ? 'bg-[#0e1628] border-indigo-500/50 text-slate-100 shadow-[0_0_15px_rgba(99,102,241,0.15)]'
                             : 'bg-black/25 border-white/5 text-slate-400 hover:border-white/10'
@@ -910,11 +905,11 @@ export default function InventoryManager({
                             unlockedPortraits={characterPortraits}
                             className={`w-11 h-11 rounded-lg flex items-center justify-center text-slate-950 font-black text-base shrink-0 ${c.avatarPlaceholder}`}
                           >
-                            {c.name.charAt(0)}
+                            <HeroPortrait hero={c} />
                           </PortraitEffectFrame>
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-extrabold text-sm uppercase tracking-tight text-white truncate max-w-[125px] font-display">
+                              <span className="font-extrabold text-sm uppercase tracking-tight text-white break-words font-display">
                                 {c.name}
                               </span>
                               <CharacterRoleBadge role={c.role} compact />
@@ -1509,7 +1504,7 @@ export default function InventoryManager({
                 showTier
                 className={`w-16 h-16 rounded-xl flex items-center justify-center text-3xl font-black text-slate-950 shadow-[0_0_20px_rgba(0,0,0,0.6)] ring-2 ring-white/10 ${selectedChar.avatarPlaceholder}`}
               >
-                {selectedChar.name.charAt(0)}
+                <HeroPortrait hero={selectedChar} />
               </PortraitEffectFrame>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">

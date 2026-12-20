@@ -37,14 +37,15 @@ export default function PlayerStatsModal({
             initial={{ scale: 0.9, y: 20 }}
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.9, y: -20 }}
-            className={`max-w-md w-full border rounded-2xl shadow-2xl relative flex flex-col ${activeUiTheme.panelClass}`}
-            style={{ maxHeight: '85vh' }}
+            className={`adventure-dialog stats-log max-w-lg w-full border rounded-2xl shadow-2xl relative flex flex-col ${activeUiTheme.panelClass}`}
+            style={{ maxHeight: '85dvh' }}
+            role="dialog" aria-modal="true" aria-label="Player records"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex justify-between items-center border-b border-white/10 px-6 py-4 shrink-0">
               <h3 className="text-sm font-black text-slate-100 uppercase tracking-widest font-display flex items-center gap-2">
                 <BarChart2 className={`w-4 h-4 ${activeUiTheme.iconClass}`} />
-                PLAYER TELEMETRY & STATS
+                Player records
               </h3>
               <button
                 onClick={onClose}
@@ -55,7 +56,7 @@ export default function PlayerStatsModal({
             </div>
 
             <div className="overflow-y-auto flex-1 px-6 py-5 space-y-4 font-mono text-xs text-slate-300">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 {stats.map((stat) => (
                   <div
                     key={stat.label}

@@ -10,13 +10,15 @@ import { PLAYABLE_CHARACTERS } from '../data/characters';
 import { WEAPONS_DATABASE } from '../data/weapons';
 import { AetheriaAudioEngine } from '../utils/audio';
 import { getPortraitInfoList } from '../utils/portraits';
-import { Shield, Sparkles, BookOpen, Compass, Sword, Landmark, Hammer, Coins, Trophy, DollarSign, Image, User, Star, Zap, Check, Layers } from 'lucide-react';
+import { Shield, Sparkles, BookOpen, Compass, Sword, Landmark, Hammer, Coins, Trophy, ChevronDown, Image, User, Star, Zap, Check, Layers } from 'lucide-react';
 import { ElementType, WeaponType, Weapon, Artifact, ArtifactSlot, ArtifactSet, CharacterRole } from '../types';
 import { ARTIFACT_SETS, ARTIFACT_NAMES, getArtifactMainStat } from '../data/artifacts';
 import { LanguageType, t } from '../utils/i18n';
 import { ELEMENTAL_REACTIONS } from '../data/elementalReactions';
 import { ALL_STORY_MEMORIES } from '../data/story';
 import { getCharacterKit } from '../utils/characterKits';
+import { getStoryArtwork } from '../data/story/artwork';
+import { STORY_CHAPTERS } from '../data/storyStages';
 import { getSpecialUltimateCharacterEntry } from '../utils/specialUltimates';
 import CharacterRoleBadge from './CharacterRoleBadge';
 import EnemyArchiveTab from './wiki/EnemyArchiveTab';
@@ -134,7 +136,6 @@ export default function GDDViewer({
       case 'Sword': return <Sword className="w-5 h-5 text-rose-400" />;
       case 'Coins': return <Coins className="w-5 h-5 text-yellow-400" />;
       case 'Trophy': return <Trophy className="w-5 h-5 text-fuchsia-400" />;
-      case 'DollarSign': return <DollarSign className="w-5 h-5 text-green-400" />;
       default: return <BookOpen className="w-5 h-5 text-cyan-400" />;
     }
   };
@@ -150,17 +151,9 @@ export default function GDDViewer({
   );
 
   return (
-    <div className="bg-[#0b0f19]/85 backdrop-blur-md border border-white/10 rounded-xl overflow-hidden shadow-[0_10px_40px_rgba(0,0,0,0.6)] flex flex-col h-full min-h-[600px]" id="gdd_main_viewer">
-      {/* Header bar */}
-      <div className="bg-black/40 px-3 py-2 lg:px-5 lg:py-4 border-b border-white/10 flex flex-col xl:flex-row justify-between xl:items-center gap-2 lg:gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded bg-amber-400 animate-pulse"></span>
-            <h2 className="text-sm font-black tracking-widest text-slate-100 uppercase font-display">
-              God Lore Wiki
-            </h2>
-          </div>
-        </div>
+    <div className="menu-sheet wiki-sheet overflow-hidden flex flex-col" id="gdd_main_viewer">
+      <div className="section-mast">
+        <h2><BookOpen /> God Lore Wiki</h2>
 
         {/* Tabs switcher */}
         <div className="menu-tab-rail flex min-w-0 overflow-x-auto whitespace-nowrap scrollbar-custom-tabs gap-1 bg-black/45 p-1 rounded-lg border border-white/10 w-full xl:w-auto">
@@ -200,16 +193,10 @@ export default function GDDViewer({
               className="space-y-6"
               key="tab_lore"
             >
-              <div className="p-6 bg-gradient-to-br from-amber-600/10 via-slate-900 to-slate-900 border border-amber-500/20 rounded-xl relative overflow-hidden">
-                <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
-                  <Landmark className="w-48 h-48 text-amber-500" />
-                </div>
-                <h3 className="text-2xl font-extrabold text-amber-400 font-sans tracking-tight">
-                  Welcome to {GDD_DATA.worldName}
-                </h3>
-                <p className="text-slate-300 leading-relaxed mt-3 text-sm max-w-3xl">
-                  {GDD_DATA.introduction}
-                </p>
+              <div className="archive-intro">
+                <img src={getStoryArtwork('chapter-7').src} alt="" loading="lazy" />
+                <h3>Welcome to {GDD_DATA.worldName}</h3>
+                <p>{GDD_DATA.introduction}</p>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -270,48 +257,15 @@ export default function GDDViewer({
                   )}
                 </div>
 
-                {/* Technical Overview column */}
-                <div className="bg-slate-950/40 border border-slate-800 rounded-xl p-5 space-y-4 h-fit">
-                  <h4 className="text-sm font-bold text-slate-200 uppercase tracking-wider flex items-center gap-2">
-                    <span className="w-1.5 h-3 bg-blue-500 rounded-full"></span>
-                    GDD Spec Sheet
-                  </h4>
-                  <div className="space-y-3.5 text-xs">
-                    <div className="flex justify-between border-b border-slate-800/80 pb-2">
-                      <span className="text-slate-400">Target Frameworks</span>
-                      <span className="font-semibold text-slate-200">Unity, Unreal Engine 5</span>
-                    </div>
-                    <div className="flex justify-between border-b border-slate-800/80 pb-2">
-                      <span className="text-slate-400">Target Platforms</span>
-                      <span className="font-semibold text-slate-200">PC, Console, Browser Cross-play</span>
-                    </div>
-                    <div className="flex justify-between border-b border-slate-800/80 pb-2">
-                      <span className="text-slate-400">Game Engine Target</span>
-                      <span className="font-semibold text-slate-200">UE 5.4 / Unity DOTS</span>
-                    </div>
-                    <div className="flex justify-between border-b border-slate-800/80 pb-2">
-                      <span className="text-slate-400">Visual Aesthetic</span>
-                      <span className="font-semibold text-slate-200 text-right">Cel-Shaded Anime, Immersive High-Fidelity Atmosphere</span>
-                    </div>
-                    <div className="flex justify-between border-b border-slate-800/80 pb-2">
-                      <span className="text-slate-400">Playable Roster size</span>
-                      <span className="font-semibold text-amber-400">20 Scheduled, 5 Available Now</span>
-                    </div>
-                    <div className="flex justify-between pb-1">
-                      <span className="text-slate-400">Primary Monies</span>
-                      <span className="font-semibold text-slate-200">AetherGems, Mora</span>
-                    </div>
-
-                    <div className="p-3.5 bg-slate-900 border border-slate-800 rounded-xl mt-4">
-                      <p className="text-[10px] text-slate-400 italic leading-relaxed">
-                        "Designed to capitalize on emotional attachment through responsive elements, lore deep-dives, and competitive real-time boss battles."
-                      </p>
-                      <p className="text-[10px] text-amber-500 font-bold mt-2 text-right">
-                        — Game Design Team
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                <aside className="archive-index">
+                  <h4>World archive</h4>
+                  <dl>
+                    <div><dt>Nations</dt><dd>{GDD_DATA.nations.length}</dd></div>
+                    <div><dt>Chapters</dt><dd>{STORY_CHAPTERS.length}</dd></div>
+                    <div><dt>Chronicles</dt><dd>{unlockedCampaignMemories.length} / {ALL_STORY_MEMORIES.filter(memory => memory.category === 'campaign').length}</dd></div>
+                    <div><dt>Heroes owned</dt><dd>{PLAYABLE_CHARACTERS.filter(hero => ownedCharacterIds.includes(hero.id)).length} / {PLAYABLE_CHARACTERS.length}</dd></div>
+                  </dl>
+                </aside>
               </div>
             </motion.div>
           )}
@@ -1314,126 +1268,31 @@ export default function GDDViewer({
               className="space-y-6"
               key="tab_systems"
             >
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {/* Combat systems */}
-                <div className="space-y-4">
-                  <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
-                    <Sword className="w-5 h-5 text-rose-500" />
-                    <h3 className="text-sm font-bold text-slate-200 uppercase tracking-widest">Real-time Combat Mechanics</h3>
-                  </div>
-                  {GDD_DATA.combatSystems.map((sys) => (
-                    <div 
-                      key={sys.id} 
-                      onClick={() => setExpandedSystemId(expandedSystemId === sys.id ? null : sys.id)}
-                      className={`p-4 bg-slate-950/60 border rounded-xl space-y-2 cursor-pointer transition-all ${
-                        expandedSystemId === sys.id 
-                          ? 'border-indigo-500/40 bg-indigo-950/5 shadow-inner' 
-                          : 'border-slate-800/80 hover:border-slate-700/50'
-                      }`}
-                    >
-                      <div className="flex justify-between items-center w-full">
-                        <div className="flex items-center gap-2">
-                          {getSystemIcon(sys.iconName)}
-                          <h4 className="text-xs font-bold text-slate-100">{sys.title}</h4>
+              <div className="guide-grid">
+                {[
+                  { title: 'Combat', entries: GDD_DATA.combatSystems },
+                  { title: 'Progression', entries: [...GDD_DATA.gachaSystems, ...GDD_DATA.equipmentSystems, ...GDD_DATA.economySystems] },
+                  { title: 'Challenges', entries: GDD_DATA.endgameSystems },
+                ].map(group => (
+                  <section key={group.title}>
+                    <h3>{group.title}</h3>
+                    {group.entries.map(entry => {
+                      const open = expandedSystemId === entry.id;
+                      return (
+                        <div key={entry.id} className="guide-topic">
+                          <button type="button" aria-expanded={open} aria-controls={'topic-' + entry.id}
+                            onClick={() => setExpandedSystemId(open ? null : entry.id)}>
+                            {getSystemIcon(entry.iconName)} <strong>{entry.title}</strong><ChevronDown size={16} />
+                            <span>{entry.summary}</span>
+                          </button>
+                          <ul id={'topic-' + entry.id} hidden={!open}>
+                            {entry.details.map(detail => <li key={detail}>{detail}</li>)}
+                          </ul>
                         </div>
-                        <span className="text-[9px] text-indigo-400 font-bold font-mono">
-                          {expandedSystemId === sys.id ? '[-] Details' : '[+] Details'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-400 leading-relaxed">{sys.summary}</p>
-                      {expandedSystemId === sys.id && (
-                        <ul className="space-y-1.5 pt-2 border-t border-white/5 mt-2 animate-fade-in font-mono text-[10px]">
-                          {sys.details.map((det, i) => (
-                            <li key={i} className="text-[10px] text-slate-300 flex items-start gap-1.5 leading-relaxed select-text">
-                              <span className="text-amber-500 font-bold">•</span>
-                              <span>{det}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                {/* Gacha, Gear & Economy */}
-                <div className="space-y-4">
-                  <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
-                    <Sparkles className="w-5 h-5 text-amber-500" />
-                    <h3 className="text-sm font-bold text-slate-200 uppercase tracking-widest">Core Progression Loops</h3>
-                  </div>
-                  {GDD_DATA.gachaSystems.concat(GDD_DATA.equipmentSystems).concat(GDD_DATA.economySystems).map((sys) => (
-                    <div 
-                      key={sys.id} 
-                      onClick={() => setExpandedSystemId(expandedSystemId === sys.id ? null : sys.id)}
-                      className={`p-4 bg-slate-950/60 border rounded-xl space-y-2 cursor-pointer transition-all ${
-                        expandedSystemId === sys.id 
-                          ? 'border-indigo-500/40 bg-indigo-950/5 shadow-inner' 
-                          : 'border-slate-800/80 hover:border-slate-700/50'
-                      }`}
-                    >
-                      <div className="flex justify-between items-center w-full">
-                        <div className="flex items-center gap-2">
-                          {getSystemIcon(sys.iconName)}
-                          <h4 className="text-xs font-bold text-slate-100">{sys.title}</h4>
-                        </div>
-                        <span className="text-[9px] text-indigo-400 font-bold font-mono">
-                          {expandedSystemId === sys.id ? '[-] Details' : '[+] Details'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-400 leading-relaxed">{sys.summary}</p>
-                      {expandedSystemId === sys.id && (
-                        <ul className="space-y-1.5 pt-2 border-t border-white/5 mt-2 animate-fade-in font-mono text-[10px]">
-                          {sys.details.map((det, i) => (
-                            <li key={i} className="text-[10px] text-slate-300 flex items-start gap-1.5 leading-relaxed select-text">
-                              <span className="text-amber-500 font-bold">•</span>
-                              <span>{det}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                {/* Endgame and Commercial */}
-                <div className="space-y-4">
-                  <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
-                    <Trophy className="w-5 h-5 text-fuchsia-500" />
-                    <h3 className="text-sm font-bold text-slate-200 uppercase tracking-widest">Retention & Monetization</h3>
-                  </div>
-                  {GDD_DATA.endgameSystems.concat(GDD_DATA.monetizationStrategies).map((sys) => (
-                    <div 
-                      key={sys.id} 
-                      onClick={() => setExpandedSystemId(expandedSystemId === sys.id ? null : sys.id)}
-                      className={`p-4 bg-slate-950/60 border rounded-xl space-y-2 cursor-pointer transition-all ${
-                        expandedSystemId === sys.id 
-                          ? 'border-indigo-500/40 bg-indigo-950/5 shadow-inner' 
-                          : 'border-slate-800/80 hover:border-slate-700/50'
-                      }`}
-                    >
-                      <div className="flex justify-between items-center w-full">
-                        <div className="flex items-center gap-2">
-                          {getSystemIcon(sys.iconName)}
-                          <h4 className="text-xs font-bold text-slate-100">{sys.title}</h4>
-                        </div>
-                        <span className="text-[9px] text-indigo-400 font-bold font-mono">
-                          {expandedSystemId === sys.id ? '[-] Details' : '[+] Details'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-400 leading-relaxed">{sys.summary}</p>
-                      {expandedSystemId === sys.id && (
-                        <ul className="space-y-1.5 pt-2 border-t border-white/5 mt-2 animate-fade-in font-mono text-[10px]">
-                          {sys.details.map((det, i) => (
-                            <li key={i} className="text-[10px] text-slate-300 flex items-start gap-1.5 leading-relaxed select-text">
-                              <span className="text-amber-500 font-bold">•</span>
-                              <span>{det}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                      );
+                    })}
+                  </section>
+                ))}
               </div>
             </motion.div>
           )}
@@ -1447,65 +1306,39 @@ export default function GDDViewer({
               className="space-y-6"
               key="tab_tutorial"
             >
-              {/* Introduction Card */}
-              <div className="p-6 bg-gradient-to-r from-indigo-900/40 to-slate-900/60 border border-indigo-500/20 rounded-xl space-y-3">
-                <h4 className="font-black text-amber-400 text-sm uppercase tracking-widest flex items-center gap-2 font-display">
-                  <BookOpen className="w-5 h-5 text-amber-400" />
-                  COSMIC EXPEDITION CORE MANUAL
-                </h4>
-                <p className="text-slate-300 select-text leading-relaxed text-xs">
-                  Welcome to <b>Project Aetheria</b>, an elite full-scale action gacha simulator where elemental reaction combinations meet high-stakes real-time arena survival. Gather ancient heroes, customize master armaments, and cleanse the endless solar rift.
-                </p>
+              <div className="control-guide">
+                <h3>Battle controls</h3>
+                <p>Move with the joystick on touchscreens. Tap a hero to switch or use the action buttons to attack. Adjust their positions in Settings.</p>
+                <dl>
+                  {[
+                    ['W A S D', 'Move'], ['Click / J / F', 'Strike'], ['Space', 'Dash'],
+                    ['C', 'Parry'], ['E', 'Skill'], ['Q', 'Burst at full energy'],
+                    ['Z', 'Special Ultimate'], ['1 to 4', 'Switch hero'], ['P / Esc', 'Pause'],
+                  ].map(([key, action]) => (
+                    <div key={key}><dt>{action}</dt><dd><kbd>{key}</kbd></dd></div>
+                  ))}
+                </dl>
               </div>
-
-              {/* Combat Controls Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="p-5 bg-[#0a0d1a] border border-white/5 rounded-xl space-y-4">
-                  <h4 className="text-xs font-black text-rose-400 uppercase tracking-widest border-b border-white/5 pb-2 flex items-center gap-2 font-display">
-                    <Sword className="w-4 h-4 text-rose-400" />
-                    PC & Target Controls
-                  </h4>
-                  <div className="space-y-2.5 text-xs text-slate-300 font-mono">
-                    <div className="flex justify-between items-center bg-black/35 p-2 rounded border border-white/5">
-                      <span className="text-slate-400">WASD MOVEMENT:</span>
-                      <span className="font-extrabold text-white bg-slate-800 px-2 py-0.5 rounded">Vanguard Vector</span>
-                    </div>
-                    <div className="flex justify-between items-center bg-black/35 p-2 rounded border border-white/5">
-                      <span className="text-slate-400">LEFT CLICK / J:</span>
-                      <span className="font-extrabold text-white bg-slate-800 px-2 py-0.5 rounded">Strike / Basic Slashes</span>
-                    </div>
-                    <div className="flex justify-between items-center bg-black/35 p-2 rounded border border-white/5">
-                      <span className="text-slate-400">SPACEBAR KEY:</span>
-                      <span className="font-extrabold text-emerald-400 bg-slate-800 px-2 py-0.5 rounded">High Evasion Dash</span>
-                    </div>
-                    <div className="flex justify-between items-center bg-black/35 p-2 rounded border border-white/5">
-                      <span className="text-slate-400">C KEY / PARRY:</span>
-                      <span className="font-extrabold text-cyan-400 bg-slate-800 px-2 py-0.5 rounded">Tactical Shield Parry</span>
-                    </div>
-                    <div className="flex justify-between items-center bg-black/35 p-2 rounded border border-white/5">
-                      <span className="text-slate-400">E KEY / TALENT:</span>
-                      <span className="font-extrabold text-purple-400 bg-slate-800 px-2 py-0.5 rounded">Elemental Skill CD</span>
-                    </div>
-                    <div className="flex justify-between items-center bg-black/35 p-2 rounded border border-white/5">
-                      <span className="text-slate-400">Q KEY / BURST:</span>
-                      <span className="font-extrabold text-amber-400 bg-slate-800 px-2 py-0.5 rounded">Divinity Burst (100% CD)</span>
-                    </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-4">
                     <div className="bg-amber-400/10 p-3 rounded border border-amber-400/25 space-y-1">
                       <div className="flex justify-between items-center gap-3">
                         <span className="text-amber-200 font-extrabold uppercase tracking-wide">Special Ultimate:</span>
                         <span className="font-extrabold text-slate-950 bg-amber-400 px-2 py-0.5 rounded">Unlocks at Player LV.40</span>
                       </div>
                       <p className="text-slate-300 leading-normal text-[10px]">
-                        Some limited 5-star heroes can awaken hidden partner attacks when paired with the right ally. Fill both partner Ultimate Gauges, stay on one of those heroes, then watch for the glowing Special Ultimate button beside Burst on desktop or near the lower center on mobile.
+                        Pair Aurelia with Kaelen or Maelis with Veyra. Fill both Burst gauges, switch to either partner and press Z or tap Special Ultimate.
                       </p>
                       <p className="text-slate-500 leading-normal text-[10px]">
                         Normal Burst still works separately. Using either partner's normal Burst spends that hero's gauge, so the hidden attack disappears until the pair is ready again. Special Ultimate has a shared 60 second cooldown.
                       </p>
                     </div>
-                    <div className="flex justify-between items-center bg-black/35 p-2 rounded border border-white/5">
-                      <span className="text-slate-400">KEYS 1, 2, 3, 4:</span>
-                      <span className="font-extrabold text-slate-200 bg-slate-800 px-2 py-0.5 rounded">Instant Party Switch</span>
-                    </div>
+                  <div className="guide-grid">
+                    <section>
+                      <h3>Building a team</h3>
+                      <p>Start with a damage dealer. Add an ally who can heal or shield, then choose elements that react with the ones already on your team.</p>
+                      <p>In Party Setup, check Loadout Details to review your resonance bonuses. Save the build to keep your heroes, weapons, artifacts and damage skin together.</p>
+                    </section>
                   </div>
                 </div>
 
@@ -1527,58 +1360,9 @@ export default function GDDViewer({
                       </div>
                     ))}
                   </div>
-                  <div className="hidden" aria-hidden="true">
-                    <div className="bg-black/30 p-2.5 rounded border border-white/5 space-y-1">
-                      <span className="text-[10px] font-extrabold text-orange-400 uppercase tracking-wide">🔥 Melt (Pyro + Cryo)</span>
-                      <p className="text-slate-400 leading-normal text-[10px]">Multiplies structural flash damage by 2.0x for instant elite disruption.</p>
-                    </div>
-                    <div className="bg-black/30 p-2.5 rounded border border-white/5 space-y-1">
-                      <span className="text-[10px] font-extrabold text-blue-400 uppercase tracking-wide">💧 Vaporize (Hydro + Pyro)</span>
-                      <p className="text-slate-400 leading-normal text-[10px]">Multiplies elemental shock damage by 1.5x with robust reliability.</p>
-                    </div>
-                    <div className="bg-black/30 p-2.5 rounded border border-white/5 space-y-1">
-                      <span className="text-[10px] font-extrabold text-purple-400 uppercase tracking-wide">⚡ Overloaded (Pyro + Electro)</span>
-                      <p className="text-slate-400 leading-normal text-[10px]">Triggers massive localized area explosions that stagger and push back all nearby elites.</p>
-                    </div>
-                    <div className="bg-black/30 p-2.5 rounded border border-white/5 space-y-1">
-                      <span className="text-[10px] font-extrabold text-sky-300 uppercase tracking-wide">❄️ Freeze / Shatter (Hydro + Cryo)</span>
-                      <p className="text-slate-400 leading-normal text-[10px]">Fully locks hostiles in place. Hit frozen enemies with heavy weapons to deliver high impact Shatter hits.</p>
-                    </div>
-                    <div className="bg-black/30 p-2.5 rounded border border-white/5 space-y-1">
-                      <span className="text-[10px] font-extrabold text-amber-500 uppercase tracking-wide">🛡️ Crystallize (Any Element + Geo)</span>
-                      <p className="text-slate-400 leading-normal text-[10px]">Sinks enemies with Geo force, dropping combat shield shards. Pick them up to activate defensive barriers!</p>
-                    </div>
-                  </div>
                 </div>
               </div>
 
-              {/* Gacha & Power Scaling Guide */}
-              <div className="p-6 bg-slate-950/60 border border-white/5 rounded-xl space-y-4">
-                <h4 className="text-xs font-black text-amber-400 uppercase tracking-widest border-b border-white/5 pb-2 flex items-center gap-2 font-display">
-                  <Sparkles className="w-4 h-4 text-amber-400" />
-                  SUMMONS, FORGING & HERO GROWTH
-                </h4>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                  <div className="space-y-1 bg-black/40 p-3.5 rounded border border-white/5">
-                    <span className="font-extrabold text-slate-200 block uppercase tracking-wide mb-1 font-mono text-[10.5px]">EPIC RARITY ADVANTAGE</span>
-                    <p className="text-slate-400 leading-relaxed text-[11px] font-mono lowercase">
-                      Higher rarity brings monumental benefits! 4-star weapons and heroes scale 1.5x stronger than 3-star variants. 5-star divine items and gods scale 2x stronger than 4-star variants, resulting in a staggering 3x strength advantage over standard 3-star baselines!
-                    </p>
-                  </div>
-                  <div className="space-y-1 bg-black/40 p-3.5 rounded border border-white/5">
-                    <span className="font-extrabold text-slate-200 block uppercase tracking-wide mb-1 font-mono text-[10.5px]">THE FORGE & ARMAMENTS</span>
-                    <p className="text-slate-400 leading-relaxed text-[11px] font-mono lowercase">
-                      Equip unlocked weapons on matching character classes. Accumulate Mora gold and upgrade weapons directly in your Inventory slots to unlock bonus properties such as high Critical Rates, Attack Forces, or ultimate cooldown reduction triggers.
-                    </p>
-                  </div>
-                  <div className="space-y-1 bg-black/40 p-3.5 rounded border border-white/5">
-                    <span className="font-extrabold text-slate-200 block uppercase tracking-wide mb-1 font-mono text-[10.5px]">DURABLE ENDLESS ARENA</span>
-                    <p className="text-slate-400 leading-relaxed text-[11px] font-mono lowercase">
-                      Test your setups in the endless Arena. Every wave cleared rewards you with direct resources, topup materials, and Aether Wishes Gems. High scores persist in your localized terminal registry!
-                    </p>
-                  </div>
-                </div>
-              </div>
             </motion.div>
           )}
         </AnimatePresence>

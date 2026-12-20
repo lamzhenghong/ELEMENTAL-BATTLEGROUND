@@ -8,6 +8,8 @@ import GemsShop, { DAMAGE_SKINS } from './components/GemsShop';
 import { SaveState, Weapon, Artifact, InventoryItem, Quest, ElementType, ArtifactSlot, UiThemeId, CharacterRole } from './types';
 import { t, LanguageType } from './utils/i18n';
 import { PLAYABLE_CHARACTERS } from './data/characters';
+import HeroPortrait from './components/ui/HeroPortrait';
+import { getCharacterBg } from './data/heroArtwork';
 import { ARTIFACT_SETS } from './data/artifacts';
 import { GDD_DATA } from './data/world';
 import { checkQuestProgress, syncWeaponQuests } from './utils/questProgress';
@@ -37,7 +39,7 @@ import PlayerStatsModal from './components/PlayerStatsModal';
 import SaveStatusIndicator from './components/ui/SaveStatusIndicator';
 import SlidingTabMarker from './components/ui/SlidingTabMarker';
 import MenuSurface from './components/ui/MenuSurface';
-import { writeTrackedLocalJson } from './save/localSaveFeedback';
+import { localSaveTracker, writeTrackedLocalJson } from './save/localSaveFeedback';
 import {
   getProgressStorage, getSaveProblem, preferences, readDeviceSave, readVolume,
   reportSaveProblem, subscribeSaveProblem, watchOtherTabs, writeDeviceProgress,
@@ -48,7 +50,7 @@ import { isMenuClickTarget } from './utils/menuPresentation';
 import { 
   Shield, Sparkles, Coins, HelpCircle, History, RefreshCw, Star, 
   BookOpen, Compass, Sword, Landmark, Hammer, Trophy, DollarSign, 
-  Info, Skull, LayoutGrid, X, Award, Maximize2, Minimize2, Users, Lock
+  Info, Skull, LayoutGrid, X, Award, Maximize2, Minimize2, Users, Lock, Search, SlidersHorizontal, UserMinus
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { AetheriaAudioEngine } from './utils/audio';
@@ -85,7 +87,8 @@ import {
 import type { ForgeOperationResult, ForgeVisualItem } from './utils/forgePresentation';
 import { useCloudAccount } from './cloud/useCloudAccount';
 import { createInitialSaveState, formatPlayTime, normalizeLoadedSaveState } from './save/gameSave';
-import { GAME_VERSION } from './config/gameVersion';
+import VersionBadge from './components/ui/VersionBadge';
+import { prepareUpdate, safeUpdateScreen, watchGameUpdates, type Release, type UpdateScreen } from './utils/gameUpdate';
 import { tryLevelUpCharacter } from './utils/characterProgression';
 import {
   loadMobileControlLayout,
@@ -230,12 +233,14 @@ interface PendingRewardTransaction {
   loginWeapon?: Weapon;
 }
 
-export default function App() {
+export default function App({ initialScreen = 'menu' }: { initialScreen?: UpdateScreen } = {}) {
   const [saveState, setSaveState] = useState<SaveState>(createInitialSaveState);
   const saveProblem = React.useSyncExternalStore(subscribeSaveProblem, getSaveProblem);
   const [localSaveReady, setLocalSaveReady] = useState(false);
   const [localSaveExistedAtLaunch, setLocalSaveExistedAtLaunch] = useState(false);
-  const [enteredSimulationThisSession, setEnteredSimulationThisSession] = useState(false);
+  const [enteredSimulationThisSession, setEnteredSimulationThisSession] = useState(initialScreen === 'home');
+  const [update, setUpdate] = useState<Release | null>(null);
+  useEffect(() => watchGameUpdates(setUpdate), []);
 
   // PWA installation states
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
@@ -321,10 +326,10 @@ export default function App() {
     return basePlayTimeRef.current + Math.floor((Date.now() - sessionStartRef.current) / 1000);
   }, []);
   // Default to Main Menu as requested: 'menu'
-  const [activeScreen, setActiveScreen] = useState<AppScreen>('menu');
+  const [activeScreen, setActiveScreen] = useState<AppScreen>(initialScreen);
   const [homeShortcut, setHomeShortcut] = useState<'stage' | 'rewards' | null>(null);
-  const activeScreenRef = useRef<AppScreen>('menu');
-  const [aetherTransition, dispatchAetherTransition] = useReducer(reduceAetherTransition, 'menu', createIdleTransition);
+  const activeScreenRef = useRef<AppScreen>(initialScreen);
+  const [aetherTransition, dispatchAetherTransition] = useReducer(reduceAetherTransition, initialScreen, createIdleTransition);
   const [rewardRevealQueue, setRewardRevealQueue] = useState<RewardRevealEvent[]>([]);
   const rewardRevealSequenceRef = useRef(0);
   const rewardTransactionSequenceRef = useRef(0);
@@ -541,6 +546,49 @@ export default function App() {
   const [partyWeaponFilter, setPartyWeaponFilter] = useState<'All' | 'Sword' | 'Claymore' | 'Polearm' | 'Bow' | 'Catalyst'>('All');
   const [partyRarityFilter, setPartyRarityFilter] = useState<'All' | 3 | 4 | 5>('All');
   const [partyRoleFilter, setPartyRoleFilter] = useState<'All' | CharacterRole>('All');
+
+  const partyCard = (c: typeof PLAYABLE_CHARACTERS[number], compact = false) => {
+    const position = saveState.partyIds.indexOf(c.id);
+    const selected = position !== -1;
+    const locked = selected ? saveState.partyIds.length <= 1 : saveState.partyIds.length >= 4;
+    const weapon = saveState.inventoryWeapons?.find(item => item.id === saveState.characterEquippedWeapon[c.id]);
+    const gear = weapon ? `${weapon.name} (LV.${weapon.level})` : t('no_weapon', language);
+    const hint = locked ? (selected ? 'Keep one hero or clear the party' : 'Remove a hero to free a slot') : gear;
+    return (
+      <button key={c.id} type="button" className={compact ? 'roster-tile roster-tile--quick' : 'roster-tile'}
+        title={`${c.name} · ${t(c.element, language)} · ${hint}`} aria-pressed={selected}
+        aria-disabled={locked} onClick={() => {
+          if (locked) return;
+          triggerSaveUpdate(prev => ({
+            ...prev, partyIds: selected ? prev.partyIds.filter(id => id !== c.id) : [...prev.partyIds, c.id],
+          }));
+          AetheriaAudioEngine.playClick();
+        }}>
+        {!compact && <img className="roster-tile__art" loading="lazy" alt="" src={getCharacterBg(c.id, c.element)} />}
+        <span className="roster-tile__level">
+          <ElementSigil element={c.element} /> LV.{saveState.characterLevels[c.id] || 1}
+          {selected && <b><span className="sr-only">{t('active_hero', language)} </span>{position + 1}</b>}
+        </span>
+        <div className="roster-tile__hero">
+          <PortraitEffectFrame characterId={c.id} element={c.element} unlockedPortraits={saveState.characterPortraits}
+            showTier={!compact} className="roster-face">
+            <HeroPortrait hero={c} />
+          </PortraitEffectFrame>
+          <span className="min-w-0">
+            <strong>{compact ? c.name.split(' ')[0] : c.name}</strong>
+            <span className="roster-stars" aria-label={`${c.rarity} stars`}>
+              {Array.from({ length: c.rarity }, (_, i) => <Star key={i} size={11} fill="currentColor" />)}
+            </span>
+          </span>
+          <CharacterRoleBadge role={c.role} compact />
+        </div>
+        <span className="roster-gear">
+          {!compact && <span>{t(c.element, language)} · {t(c.weaponType, language)}</span>}
+          <span className={weapon ? '' : 'text-rose-300'}>{gear}</span>
+        </span>
+      </button>
+    );
+  };
 
   const partyResonances = React.useMemo(() => {
     const activeChars = PLAYABLE_CHARACTERS.filter(c => saveState.partyIds.includes(c.id));
@@ -2129,6 +2177,34 @@ export default function App() {
     setPullHistory(prev => [...logItems, ...prev].slice(0, 100));
   };
 
+  const updateScreen = safeUpdateScreen(activeScreen, cloudAccount.syncStatus, Boolean(
+    !localSaveReady || saveProblem || !cloudAccount.authResolved || cloudAccount.authSubmitting
+    || cloudAccount.conflict || cloudAccount.accountModalOpen || cloudAccount.profileMutationStatus === 'saving'
+    || (cloudAccount.user && cloudAccount.syncStatus !== 'synced')
+    || isTerminated || storyBattleActive || activeCutsceneScene || aetherTransition.phase !== 'idle'
+    || showSettingsModal || showMobileControlEditor || showLoginRewardsModal || showPlayerStatsOverlay
+    || showCreditsModal || showLeaveModal || showIosInstructions || showReactionsModal
+    || rewardRevealQueue.length || customNotification
+  ));
+
+  React.useLayoutEffect(() => {
+    if (!update || !updateScreen) return;
+    const restart = () => {
+      if (document.hidden || navigator.onLine === false || transitionTimersRef.current.length
+        || pendingRewardTransactionsRef.current.size || document.querySelector('dialog[open], [aria-modal="true"], .save-status__popover')) return;
+      const status = localSaveTracker.getSnapshot().status;
+      if (status === 'saving' || status === 'error' || getSaveProblem() || !getProgressStorage()) return;
+      // A committed React tree is not sufficient if the last storage write failed.
+      if (lastPersisted.current.saveState !== saveState || lastPersisted.current.pullHistory !== pullHistory) return;
+      try {
+        if (prepareUpdate(window.sessionStorage, update, updateScreen)) window.location.reload();
+      } catch { /* With session storage blocked, leave this game running until next launch. */ }
+    };
+    const timer = window.setTimeout(restart, 2200);
+    const retry = window.setInterval(restart, 15000);
+    return () => { clearTimeout(timer); clearInterval(retry); };
+  }, [update, updateScreen, saveState, pullHistory]);
+
   const cloudSyncLabel = saveProblem ? 'NOT SAVING' : cloudAccount.syncStatus === 'error' ? 'SYNC FAILED' : cloudAccount.syncStatus === 'synced'
     ? 'SYNCED'
     : cloudAccount.syncStatus === 'saving'
@@ -2144,6 +2220,11 @@ export default function App() {
   const withTransitionHost = (screen: React.ReactNode) => (
     <>
       {screen}
+      {update && updateScreen && (
+        <div role="status" className="update-status">
+          <RefreshCw size={15} aria-hidden="true" /> Applying update v{update.version}
+        </div>
+      )}
       {isMobile && mobileFullscreenActivated && mobileFullscreenGateOpen && (
         <div className="fixed inset-0 z-[110000] grid place-content-center justify-items-center gap-5 bg-[#040812] px-6 text-center text-white"
           role="status">
@@ -2231,7 +2312,7 @@ export default function App() {
             className="h-20 w-20 rounded-xl object-cover shadow-[0_0_32px_rgba(250,204,21,0.2)] ring-1 ring-amber-300/25"
           />
           <div className="space-y-3">
-            <p className="text-[9px] font-black uppercase tracking-[0.32em] text-amber-200">Dawning Core Mobile Client</p>
+            <VersionBadge />
             <h1 className="font-display text-3xl font-black uppercase tracking-[0.08em] text-white">Elemental Battleground</h1>
             <p className="text-xs font-semibold text-slate-400">Enter full screen in landscape before loading the game.</p>
           </div>
@@ -2538,9 +2619,7 @@ export default function App() {
               <h1 className="text-lg font-black tracking-widest text-[#f8fafc] font-display uppercase">
                 ELEMENTAL BATTLEGROUND
               </h1>
-              <span className="text-[8px] bg-amber-400/10 text-amber-300 border border-amber-300/20 px-1.5 py-0.5 rounded font-black tracking-wider uppercase">
-                v{GAME_VERSION} LIVE
-              </span>
+              <VersionBadge />
             </div>
 
           </div>
@@ -2627,10 +2706,10 @@ export default function App() {
       </header>
 
       {/* Primary Dashboard layout */}
-      <main className="game-body flex-1 max-w-[1500px] w-full mx-auto grid grid-cols-1 lg:grid-cols-4 gap-5 items-start">
+      <main data-screen={activeScreen} className="game-body flex-1 max-w-[1500px] w-full mx-auto grid grid-cols-1 lg:grid-cols-4 gap-5 items-start">
         
         {/* Primary screen container; Home expands across the full desktop grid. */}
-        <div className={`${activeScreen === 'home' ? 'lg:col-span-4' : 'lg:col-span-3'} game-column min-w-0 space-y-4`}>
+        <div className={`${activeScreen === 'home' || isMobile ? 'lg:col-span-4' : 'lg:col-span-3'} game-column min-w-0 space-y-4`}>
           
           {/* Main Action tab selectors */}
           <nav aria-label="Game screens" className={`game-tabs menu-tab-rail flex overflow-x-auto scrollbar-custom-tabs border rounded-lg w-full ${activeUiTheme.panelClass}`}>
@@ -3115,38 +3194,15 @@ export default function App() {
                   key="party_scr"
                   className="w-full"
                 >
-                  <div className="bg-[#0b0f19]/70 border border-white/10 p-6 rounded-xl shadow-[0_4px_30px_rgba(0,0,0,0.4)] backdrop-blur-md space-y-6">
-                    <div className="flex flex-col md:flex-row gap-4 justify-between items-start md:items-center border-b border-white/5 pb-3">
-                      <div>
-                        <h3 className="text-sm font-black text-slate-200 uppercase tracking-widest flex items-center gap-2 font-display">
-                          <Users className="w-4 h-4 text-[#10b981]" />
-                          {t('party_setup', language)} ({saveState.partyIds.length}/4)
-                        </h3>
-                        <p className="text-[10px] text-slate-400 mt-1">
-                          Deploy up to 4 heroes to sync elemental reaction triggers inside the active arena.
-                        </p>
-                      </div>
+                  <div className="menu-sheet roster-sheet">
+                    <div className="section-mast">
+                      <h3><Users /> {t('party_setup', language)} ({saveState.partyIds.length}/4)</h3>
                       <SavedTeamBuilds saveState={saveState} onUpdate={updater => {
                         if (activeScreenRef.current !== 'party') return;
                         triggerSaveUpdate(prev => activeScreenRef.current === 'party' ? updater(prev) : prev);
                       }} />
                     </div>
 
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        aria-label="Filters"
-                        aria-expanded={showPartyFilters}
-                        aria-controls="party-filter-panel"
-                        onClick={() => {
-                          AetheriaAudioEngine.playClick();
-                          setShowPartyFilters(!showPartyFilters);
-                        }}
-                        className="px-3 py-2 rounded-lg border border-white/10 bg-slate-950/40 text-[10px] font-black uppercase tracking-widest text-slate-300 hover:bg-slate-800 transition-all cursor-pointer"
-                      >
-                        Filters
-                      </button>
-                    </div>
 
                     {showPartyFilters && (
                     <div id="party-filter-panel" className="flex flex-col xl:flex-row gap-4 justify-between items-start xl:items-center bg-slate-950/40 border border-white/10 p-4 rounded-xl shadow-inner">
@@ -3268,8 +3324,7 @@ export default function App() {
                     </div>
                     )}
 
-                    <div className="bg-slate-950/40 border border-white/10 p-4 rounded-xl space-y-3 shadow-inner">
-                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div className="roster-resonance">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest font-mono">Active Resonances</span>
                           {partyResonances.length > 0 ? partyResonances.map(res => (
@@ -3293,7 +3348,6 @@ export default function App() {
                         >
                           Loadout Details
                         </button>
-                      </div>
                     </div>
 
                     {showPartyLoadoutDetails && (
@@ -3545,46 +3599,32 @@ export default function App() {
                     </div>
                     )}
 
-                      {/* Search Bar */}
-                      <div className="border-t border-white/5 pt-4">
-                        <div className="relative w-full">
-                          <input
-                            type="text"
-                            value={partySearchQuery}
-                            onChange={(e) => setPartySearchQuery(e.target.value)}
-                            placeholder={t('search_placeholder', language)}
-                            className="w-full bg-slate-900/60 border border-white/10 hover:border-white/20 focus:border-indigo-500 rounded-lg px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none transition-all uppercase tracking-wide font-mono font-bold"
-                          />
-                          {partySearchQuery && (
-                            <button
-                              onClick={() => setPartySearchQuery('')}
-                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 text-[10px] font-black cursor-pointer"
-                            >
-                              x
-                            </button>
-                          )}
-                        </div>
+                    <div className="roster-tools">
+                      <div className="relative min-w-0">
+                        <Search size={15} aria-hidden="true" />
+                        <input type="search" value={partySearchQuery}
+                          onChange={e => setPartySearchQuery(e.target.value)}
+                          aria-label={t('search_placeholder', language)}
+                          placeholder={t('search_placeholder', language)} />
                       </div>
-
-                      <div className="border-t border-white/5 pt-4">
-                        <button
-                          type="button"
+                      <button type="button" aria-label="Filters" aria-expanded={showPartyFilters}
+                        aria-controls="party-filter-panel"
+                        onClick={() => { AetheriaAudioEngine.playClick(); setShowPartyFilters(!showPartyFilters); }}>
+                        <SlidersHorizontal size={15} /> Filters
+                      </button>
+                      <button type="button" aria-label="Unequip All Heroes From Party"
+                          title="Unequip All Heroes From Party"
+                          disabled={saveState.partyIds.length === 0}
                           onClick={() => {
                             AetheriaAudioEngine.playClick();
                             triggerSaveUpdate(prev => ({ ...prev, partyIds: [] }));
                           }}
-                          disabled={saveState.partyIds.length === 0}
-                          className={`w-full p-3 rounded-xl border text-[10px] font-black uppercase tracking-widest transition-all ${
-                            saveState.partyIds.length === 0
-                              ? 'bg-slate-950/30 border-white/5 text-slate-600 cursor-not-allowed'
-                              : 'bg-red-500/10 border-red-500/35 text-red-300 hover:bg-red-500/20 hover:border-red-400 cursor-pointer'
-                          }`}
-                        >
-                          Unequip All Heroes From Party
+                          className="clear-roster">
+                          <UserMinus size={15} /> <span>Clear party</span>
                         </button>
-                      </div>
+                    </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 max-h-[50vh] sm:max-h-none overflow-y-auto p-1">
+                    <div className="roster-grid">
                       {(() => {
                         const ownedCharacters = PLAYABLE_CHARACTERS.filter(c => (saveState.unlockedCharacterIds || []).includes(c.id));
                         const sortedOwnedCharacters = [...ownedCharacters].sort((a, b) => {
@@ -3617,82 +3657,7 @@ export default function App() {
                           );
                         }
 
-                        return filteredCharacters.map(c => {
-                          const isChecked = saveState.partyIds.includes(c.id);
-                          const charLvl = saveState.characterLevels[c.id] || 1;
-                          const equippedWeaponId = saveState.characterEquippedWeapon[c.id];
-                          const weaponObj = saveState.inventoryWeapons?.find(w => w.id === equippedWeaponId);
-
-                          return (
-                            <button
-                              key={c.id}
-                              onClick={() => {
-                                if (isChecked) {
-                                  if (saveState.partyIds.length <= 1) return; // Must have at least 1
-                                  triggerSaveUpdate(prev => ({
-                                    ...prev,
-                                    partyIds: prev.partyIds.filter(pid => pid !== c.id)
-                                  }));
-                                } else {
-                                  if (saveState.partyIds.length >= 4) return; // max 4
-                                  triggerSaveUpdate(prev => ({
-                                    ...prev,
-                                    partyIds: [...prev.partyIds, c.id]
-                                  }));
-                                }
-                                AetheriaAudioEngine.playClick();
-                              }}
-                              className={`p-4 rounded-xl border text-left flex flex-col justify-between min-h-[110px] h-auto transition-all relative overflow-hidden cursor-pointer ${
-                                isChecked
-                                  ? 'bg-[#0f172a] border-amber-400 text-white shadow-[0_0_18px_rgba(251,191,36,0.2)] ring-1 ring-amber-400/30'
-                                  : 'bg-black/35 border-white/5 text-slate-400 hover:border-white/15'
-                              }`}
-                            >
-                              {isChecked && (
-                                <span className="absolute top-2 right-2 bg-amber-400 text-slate-950 font-black text-[7.5px] px-1.5 py-0.5 rounded uppercase tracking-wider">
-                                  {t('active_hero', language)}
-                                </span>
-                              )}
-                              <div>
-                                <div className="flex items-center gap-2 w-full pr-10">
-                                  <PortraitEffectFrame
-                                    characterId={c.id}
-                                    element={c.element}
-                                    unlockedPortraits={saveState.characterPortraits || {}}
-                                    showTier
-                                    className={`h-9 w-9 shrink-0 rounded-lg border flex items-center justify-center text-xs font-black text-slate-950 ${c.avatarPlaceholder}`}
-                                  >
-                                    {c.name.charAt(0)}
-                                  </PortraitEffectFrame>
-                                  <span className="min-w-0 flex-1 font-black text-[12px] truncate uppercase tracking-tight text-slate-100">{c.name}</span>
-                                  <span className="bg-slate-800 border border-slate-700 text-amber-500 font-mono text-[8px] px-1.5 py-0.5 rounded leading-none shrink-0">LV.{charLvl}</span>
-                                </div>
-                                <div className="flex shrink-0 gap-0.5 mt-1 select-none">
-                                  {Array.from({ length: c.rarity }).map((_, i) => (
-                                    <Star key={i} className="w-2.5 h-2.5 text-amber-400 fill-amber-400 shrink-0" />
-                                  ))}
-                                </div>
-                                <CharacterRoleBadge role={c.role} compact className="mt-2" />
-                              </div>
-
-                              <div className="mt-4 border-t border-white/5 pt-2 flex flex-col gap-0.5">
-                                <div className="flex justify-between items-center text-[9px] font-mono text-slate-400 uppercase tracking-tight">
-                                  <span className="font-bold text-indigo-400">{t(c.element, language)}</span>
-                                  <span className="text-slate-400">{t(c.weaponType, language)} class</span>
-                                </div>
-                                {weaponObj ? (
-                                  <div className="text-[8px] font-medium text-slate-300 truncate font-mono uppercase bg-black/45 px-1.5 py-0.5 rounded border border-white/5 mt-1 tracking-tighter">
-                                    ⚙️ {weaponObj.name} (LV.{weaponObj.level})
-                                  </div>
-                                ) : (
-                                  <div className="text-[8px] font-medium text-red-400/70 truncate font-mono uppercase bg-black/45 px-1.5 py-0.5 rounded border border-red-900/20 mt-1 tracking-tighter">
-                                    ⚠️ {t('no_weapon', language)}
-                                  </div>
-                                )}
-                              </div>
-                            </button>
-                          );
-                        });
+                        return filteredCharacters.map(c => partyCard(c));
                       })()}
                     </div>
                   </div>
@@ -3728,7 +3693,7 @@ export default function App() {
 
         {/* Right Side Column: Quest Tracker and stats summary (takes 1 cell) */}
         {!isMobile && activeScreen !== 'home' && activeScreen !== 'arena' && !storyBattleActive && (
-          <div className="space-y-6">
+          <div className="game-sidebar min-w-0 space-y-4">
           
           {/* Squadron Quest Ledger Sidebar Layout */}
           {activeScreen !== 'quest' && (
@@ -3742,7 +3707,7 @@ export default function App() {
           )}
 
           {/* Quick Character Inventory Party Panel  (HUD style with custom frames) */}
-          <div className="bg-[#0b0f19]/70 border border-white/10 p-5 rounded-xl shadow-[0_4px_30px_rgba(0,0,0,0.4)] backdrop-blur-md space-y-4">
+          <div className="quick-party menu-sheet">
             <div className="border-b border-white/5 pb-2">
               <h4 className="text-xs font-black text-slate-300 uppercase tracking-widest flex items-center gap-1.5 font-display">
                 <Compass className="w-3.5 h-3.5 text-sky-400" />
@@ -3750,7 +3715,7 @@ export default function App() {
               </h4>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 max-h-[280px] overflow-y-auto pr-1">
+            <div className="quick-party__list">
               {(() => {
                 const ownedCharacters = PLAYABLE_CHARACTERS.filter(c => (saveState.unlockedCharacterIds || []).includes(c.id));
                 const sortedOwnedCharacters = [...ownedCharacters].sort((a, b) => {
@@ -3777,87 +3742,9 @@ export default function App() {
                   );
                 }
 
-                return filtered.map(c => {
-                  const isChecked = saveState.partyIds.includes(c.id);
-                  const charLvl = saveState.characterLevels[c.id] || 1;
-                  const equippedWeaponId = saveState.characterEquippedWeapon[c.id];
-                  const weaponObj = saveState.inventoryWeapons?.find(w => w.id === equippedWeaponId);
-
-                  return (
-                    <button
-                      key={c.id}
-                      onClick={() => {
-                        if (isChecked) {
-                          if (saveState.partyIds.length <= 1) return; // Must have at least 1
-                          triggerSaveUpdate(prev => ({
-                            ...prev,
-                            partyIds: prev.partyIds.filter(pid => pid !== c.id)
-                          }));
-                        } else {
-                          if (saveState.partyIds.length >= 4) return; // max 4
-                          triggerSaveUpdate(prev => ({
-                            ...prev,
-                            partyIds: [...prev.partyIds, c.id]
-                          }));
-                        }
-                        AetheriaAudioEngine.playClick();
-                      }}
-                      className={`p-3 rounded-lg text-xs border text-left flex flex-col justify-between min-h-[82px] h-auto transition-all relative overflow-hidden cursor-pointer ${
-                        isChecked
-                          ? 'bg-[#0f172a] border-amber-400 text-white shadow-[0_0_15px_rgba(251,191,36,0.15)]'
-                          : 'bg-black/30 border-white/5 text-slate-500 hover:border-slate-800'
-                      }`}
-                    >
-                      <div>
-                        <div className="flex items-center gap-1.5 w-full pr-8">
-                          <PortraitEffectFrame
-                            characterId={c.id}
-                            element={c.element}
-                            unlockedPortraits={saveState.characterPortraits || {}}
-                            className={`h-7 w-7 shrink-0 rounded-md border flex items-center justify-center text-[9px] font-black text-slate-950 ${c.avatarPlaceholder}`}
-                          >
-                            {c.name.charAt(0)}
-                          </PortraitEffectFrame>
-                          <span className="min-w-0 flex-1 font-black text-[11px] truncate uppercase tracking-tighter text-slate-100">{c.name}</span>
-                          <span className="bg-slate-800 border border-slate-700 text-amber-500 font-mono text-[8px] px-1 rounded-sm leading-none h-3.5 flex items-center shrink-0">LV.{charLvl}</span>
-                        </div>
-                        <div className="flex shrink-0 gap-0.5 mt-1 select-none">
-                          {Array.from({ length: c.rarity }).map((_, i) => (
-                            <Star key={i} className="w-2.5 h-2.5 text-amber-400 fill-amber-400 shrink-0" />
-                          ))}
-                        </div>
-                        <CharacterRoleBadge role={c.role} compact className="mt-1.5" />
-                      </div>
-
-                      <div className="mt-2.5 border-t border-white/5 pt-1.5 flex flex-col gap-0.5">
-                        <div className="flex justify-between items-center text-[8.5px] font-mono text-slate-400 uppercase tracking-tight">
-                          <span className="font-bold text-indigo-400">{t(c.element, language)}</span>
-                          <span>{t(c.weaponType, language)} class</span>
-                        </div>
-                        {weaponObj ? (
-                          <div className="text-[8px] font-medium text-slate-300 truncate font-mono uppercase bg-black/45 px-1 py-0.5 rounded border border-white/5 mt-0.5 tracking-tighter">
-                            ⚙️ {weaponObj.name} (LV.{weaponObj.level})
-                          </div>
-                        ) : (
-                          <div className="text-[7.5px] text-slate-600 truncate font-mono italic mt-0.5">
-                            {t('no_weapon', language)}
-                          </div>
-                        )}
-                      </div>
-                      
-                      {isChecked && (
-                        <span className="absolute top-1.5 right-1.5 font-mono text-[7px] bg-amber-400 text-slate-950 font-black px-1 py-0.5 rounded-sm uppercase tracking-tight leading-none">
-                          ACTIVE
-                        </span>
-                      )}
-                    </button>
-                  );
-                });
+                return filtered.map(c => partyCard(c, true));
               })()}
             </div>
-            <p className="text-[9.5px] text-slate-500 leading-normal">
-              *Deploy up to 4 heroes to sync elemental reaction triggers inside the active arena.
-            </p>
           </div>
 
         </div>

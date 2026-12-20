@@ -41,7 +41,6 @@ export interface GDDData {
   equipmentSystems: GDDSystem[];
   economySystems: GDDSystem[];
   endgameSystems: GDDSystem[];
-  monetizationStrategies: GDDSystem[];
 }
 
 export const GDD_DATA: GDDData = {
@@ -142,13 +141,12 @@ export const GDD_DATA: GDDData = {
   combatSystems: [
     {
       id: 'realtime_combat',
-      title: 'Active Real-Time Action Core',
+      title: 'Attack and defense',
       iconName: 'ShieldAlert',
-      summary: 'A fast-paced, high-intensity action system that features continuous inputs, split-second reflexes, and satisfying visual combos.',
+      summary: 'Dodge through danger or parry as a strike lands.',
       details: [
-        'Attack Chains: Fluidly transition between normal basic attacks and heavy attacks customized by weapon types.',
-        'Perfect Dodge: Dodging exactly 0.15 seconds before an enemy attack lands triggers a Slow-motion Matrix, granting invincibility frames and instantly charging active Character Skill energy.',
-        'Parry-and-Counter: Holding the block stance with a Claymore or Sword precisely when an elite blow connects opens up an immediate Counter-Strike opportunity that reduces monster shield armor by 50%.'
+        'Dash spends stamina. Watch the warning border and move before it closes.',
+        'A successful parry is a chance to counter. Dodge attacks marked for evasion instead.'
       ]
     },
     {
@@ -160,77 +158,70 @@ export const GDD_DATA: GDDData = {
     },
     {
       id: 'char_switch',
-      title: 'Four-Character Real-Time Swapping',
+      title: 'Hero switching',
       iconName: 'RefreshCw',
-      summary: 'The player fields a single active character on the field while keeping 3 backup characters ready, swapping them instantly with dynamic on-switch skills.',
+      summary: 'Pick up to four heroes. Swap to a living ally to change your active element.',
       details: [
-        'Insta-Swap: Hit numeric keys (1-4) or click UI frames to swap active characters, instantly transferring active speed buffs.',
-        'On-Switch Skill (Resonance): When a character is swapped in while under a fully charged elemental charge, they immediately execute a passive strike on landing.',
-        'Combat Synergy Cooldowns: Active skill cooldowns continue tick-down values in the background, allowing players to execute character cycles to stack buffs.'
+        'Press 1 to 4 or tap a hero. Each hero keeps their own HP, Burst gauge and skill cooldown.',
+        'In Party Setup, open Loadout Details to check active resonances before deploying.'
       ]
     }
   ],
   gachaSystems: [
     {
       id: 'banner_rules',
-      title: 'Celestial Wishes (Gacha Wheel)',
+      title: 'Celestial Summons',
       iconName: 'Sparkles',
-      summary: 'Players spend AetherGems to perform wishes (summons) to acquire some of the 22 legendary playable characters.',
+      summary: 'Spend Gems on the banner you want. Pity is tracked separately for each banner.',
       details: [
-        'Drop Rates: 5-Star Character and Weapon Base Rate is 0.5% before hard pity. 4-Star Base Rate is 5.1%.',
-        '90-Pull Pity Counter (5-Star Guarantee): If a player fails to pull a 5-Star character after 89 pulls, pull 90 is guaranteed to be a premium 5-Star character.',
-        '10-Pull Pity Counter (4-Star Guarantee): Every 10 pulls guarantees a 4-Star character or weapon.',
-        '50-50 Featured Rule: When pulling a 5-star, there is a 50% chance it is the featured banner character. If not, the NEXT 5-star pulled is guaranteed to be the featured character.'
+        'Open Summon Rates to check the odds. The tenth pull guarantees at least a 4-star, and the 90th guarantees a 5-star if none have appeared.',
+        'Use History to review recent pulls. Find new heroes in Party Setup and weapons in Forge.'
       ]
     }
   ],
   equipmentSystems: [
     {
       id: 'weapons_artifacts',
-      title: 'Forge Equipment & Chrono Artifacts',
+      title: 'Forge and Ascension',
       iconName: 'Sword',
-      summary: 'Upgrade paths designed to optimize character offensive and defensive metrics.',
+      summary: 'Choose a matching weapon and equip artifacts in four slots.',
       details: [
-        'Weapon Progression: Weapons are upgraded using Hammer Ore or duplicate weapons. Each ascension increases base ATK and unlocks special stats.',
-        'Artifact Sety: Equip up to 5 artifact shards. Matching 2-piece or 4-piece sets unlocks powerful buffs like "Searing Crimson Witch: +20% Vaporize Reaction Damage."'
+        'Check a weapon’s passive as well as its stats. A weapon can be assigned to only one hero at a time.',
+        'Equip two or four artifacts from the same set to activate its bonuses. Saved builds keep their artifacts out of automatic fusion.'
       ]
     }
   ],
   economySystems: [
     {
       id: 'economy_mora',
-      title: 'Dual Currency & Materials Index',
+      title: 'Mora and Gems',
       iconName: 'Coins',
-      summary: 'Realistically designed in-game progression systems to guide user effort without friction.',
+      summary: 'Use Mora for upgrades and Gems for summons or rotating shop items.',
       details: [
-        'AetherGems: Premium currency used for buying Gacha pulls (160 gems per pull). Earned via defeating bosses, completing quests, or leveling up.',
-        'Mora: Standard gold currency used to pay blacksmith forge costs, character upgrades, and merchant services. Earned in combat arena battles.',
-        'Elixirs & Ores: Materials dropped by slimes, elites, and world bosses to awaken weapon and character potentials.'
+        'Open Quest Log to claim earned rewards. Daily and weekly tabs show when objectives reset.',
+        'Check the Gems Shop timer before buying. Stock changes every hour.'
       ]
     }
   ],
   endgameSystems: [
     {
-      id: 'endgame_spindle',
-      title: 'The Abyssal Spindle Spire',
+      id: 'arena_grind',
+      title: 'Arena and Artifact Grind',
       iconName: 'Trophy',
-      summary: 'A challenging, progressively scaling dungeon where players must draft party teams to beat timed trials.',
+      summary: 'Climb waves in Combat Arena or focus on equipment in Artifact Grind.',
       details: [
-        'Spiral Chambers: Twelve chambers that increase in level and difficulty. Levels 9-12 reset bi-weekly, granting thousands of AetherGems for high-performance clears.',
-        'Erosion Leyline Disorders: Special arena modifiers, e.g., "Cryo damage is increased by 75%, and enemies periodically trigger frost shield blocks."'
+        'Prepare for a boss every five waves in Arena and every ten waves in Artifact Grind.',
+        'Your heroes keep their Burst energy between waves. Save a paired Ultimate for a boss.'
       ]
-    }
-  ],
-  monetizationStrategies: [
+    },
     {
-      id: 'monetization_core',
-      title: 'Commercial Monetization Structure',
-      iconName: 'DollarSign',
-      summary: 'A fair but highly effective commercial framework prioritizing optional aesthetics and gacha summons.',
+      id: 'rogue_ruins',
+      title: 'Rogue Ruins',
+      iconName: 'BookOpen',
+      summary: 'Reach the final room with enough health and energy to face its boss.',
       details: [
-        'Gacha sumons: Direct sales of AetherGems for banner pulls.',
-        'The Ascent Pass (Battle Pass): Free and premium tracks. Complete daily quests to earn Mora, high-level upgrade elixirs, and an exclusive 4-star weapon choice chest.',
-        'Wanderer\'s Subscription: Grants 90 AetherGems daily for 30 days upon purchasing a pass, creating strong patient logins.'
+        'Expect elite enemies in rooms 3 and 8. Rest sites follow in rooms 4 and 9.',
+        'Choose blessings that complement your party. Your heroes carry their HP and Burst energy into the next fight.'
       ]
     }
   ]

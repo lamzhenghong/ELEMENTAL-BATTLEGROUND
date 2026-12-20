@@ -12,7 +12,7 @@ import './gacha/SummonReveal.css';
 import { PLAYABLE_CHARACTERS } from '../data/characters';
 import { WEAPONS_DATABASE } from '../data/weapons';
 import { ElementType, Weapon } from '../types';
-import { Sparkles, History, RefreshCw, Star, X, Info, Sword, Check, Axe, BowArrow, WandSparkles, MoveUpRight } from 'lucide-react';
+import { Sparkles, User, Gem, History, RefreshCw, Star, X, Info, Sword, Check, Axe, BowArrow, WandSparkles, MoveUpRight } from 'lucide-react';
 import { AetheriaAudioEngine } from '../utils/audio';
 import type { LanguageType } from '../utils/i18n';
 import { DAY_MS, getLimitedCharacterBannerForTime, getStandardFiveStarCharacters } from '../utils/limitedBanners';
@@ -390,7 +390,7 @@ export default function GachaSimulator({
   }, [animationPhase, maxRarityInPull, finishReveal]);
 
   return (
-    <div className="bg-[#0b0f19]/85 border border-white/10 rounded-xl overflow-hidden p-5 relative flex flex-col h-full shadow-[0_10px_40px_rgba(0,0,0,0.6)] backdrop-blur-md min-h-[600px]" id="gacha_main_container">
+    <div className="menu-sheet summon-sheet bg-[#0b0f19]/85 border border-white/10 rounded-xl overflow-hidden p-5 relative flex flex-col h-full shadow-[0_10px_40px_rgba(0,0,0,0.6)] backdrop-blur-md min-h-[600px]" id="gacha_main_container">
       
       {animationPhase === 'meteor' && createPortal(
         <GachaCanvasAnimation pullResults={currentPullResults} onComplete={handleAnimationComplete} />,
@@ -458,22 +458,9 @@ export default function GachaSimulator({
         </section>, document.body
       )}
 
-      {/* Top Bar with credentials */}
-      <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center border-b border-white/10 pb-4 gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
-            <h2 className="text-xs font-black text-slate-100 uppercase tracking-widest font-display">
-              Celestial Summons
-            </h2>
-          </div>
-          <p className="text-[9px] text-slate-400 mt-0.5 uppercase tracking-wide font-mono">
-            Find new heroes in Party Setup and weapons in Forge.
-          </p>
-        </div>
-
-        {/* Currency displays */}
-        <div className="flex items-center gap-3">
+      <div className="section-mast">
+        <h2><Sparkles /> Celestial Summons</h2>
+        <div className="flex flex-wrap gap-2 items-center">
           {devCheatsEnabled && (
             <button
               type="button"
@@ -497,9 +484,8 @@ export default function GachaSimulator({
             </button>
           )}
           <div className="bg-black/30 border border-white/10 px-3 py-1.5 rounded-lg flex items-center gap-2">
-            <Sparkles className="w-3.5 h-3.5 text-sky-300" />
-            <span className="text-[9px] text-slate-400 font-mono uppercase">GEMS BALANCE:</span>
-            <span className="text-[10px] font-black text-sky-300 font-mono">{aetherGems.toLocaleString()}</span>
+            <Gem size={15} className="text-sky-300" />
+            <span className="font-mono text-xs text-sky-200" title="Gems">{aetherGems.toLocaleString()}</span>
           </div>
 
           {devCheatsEnabled && (
@@ -515,7 +501,7 @@ export default function GachaSimulator({
       </div>
 
       {/* Banner selection tabs */}
-      <div className="flex flex-wrap gap-2 mt-4">
+      <div className="banner-switcher">
         {limitedRotationBanners.map((b, idx) => (
           <button
             key={b.id}
@@ -530,7 +516,8 @@ export default function GachaSimulator({
                 : 'bg-black/30 border-white/5 text-slate-400 hover:border-white/10 hover:text-slate-300'
             }`}
           >
-            {b.type === 'character' ? '👤 HERO:' : '⚔️ ARMAMENT:'} {b.tag}
+            {b.type === 'character' ? <User size={16} /> : <Sword size={16} />}
+            <span className="sr-only">{b.type === 'character' ? 'Hero: ' : 'Armament: '}</span>{b.tag}
           </button>
         ))}
       </div>

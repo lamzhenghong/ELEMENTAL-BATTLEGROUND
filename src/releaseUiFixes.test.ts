@@ -4,6 +4,7 @@ import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import MainMenu from './components/MainMenu';
+import { GAME_BUILD, GAME_VERSION } from './config/gameVersion';
 import { getUpgradedWeaponStats } from './components/InventoryManager';
 import type { Weapon } from './types';
 
@@ -21,7 +22,7 @@ test('Forge displays percentage weapon bonuses in label-value-unit order', () =>
   assert.equal(getUpgradedWeaponStats(weapon).calcStatBonus, 'Crit Rate +11.2%');
 });
 
-test('the main menu displays the public v1.0.0 version', () => {
+test('the main menu displays the installed release and build instead of a fixed Live label', () => {
   const html = renderToStaticMarkup(React.createElement(MainMenu, {
     backgroundVideo: '/menu.mp4',
     logo: '/logo.png',
@@ -38,8 +39,9 @@ test('the main menu displays the public v1.0.0 version', () => {
     onToggleBgm: () => undefined
   }));
 
-  assert.match(html, />V1\.0\.0 Live</);
-  assert.doesNotMatch(html, /V1\.2\.0/);
+  assert.ok(html.includes(`data-game-build="${GAME_BUILD}"`));
+  assert.ok(html.includes(`>v${GAME_VERSION}<`));
+  assert.doesNotMatch(html, /1\.0\.0 Live/i);
 });
 
 test('mobile main menu styles keep the version badge visible', () => {

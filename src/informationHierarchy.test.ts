@@ -54,10 +54,11 @@ const extractOpeningTag = (buttonBlock: string) => {
   throw new Error('button block has an unterminated opening tag');
 };
 
+assert.match(appSource, /function App\(\{ initialScreen = 'menu' \}/, 'Normal launches must default to the menu');
 const activeScreenDeclaration = appSource.match(
-  /const \[activeScreen, setActiveScreen\] = useState<([^>]+)>\('menu'\);/,
+  /const \[activeScreen, setActiveScreen\] = useState<([^>]+)>\(initialScreen\);/,
 );
-assert.ok(activeScreenDeclaration, 'App must declare the active-screen state from the menu default');
+assert.ok(activeScreenDeclaration, 'App must start on the requested safe screen after an update');
 assert.equal(activeScreenDeclaration[1].trim(), 'AppScreen', 'active-screen state must use the shared AppScreen alias');
 
 const startSimulationBody = extractBracedBlock(appSource, 'const handleStartSimulation = () =>');
@@ -103,8 +104,8 @@ assert.match(
 
 assert.match(
   appSource,
-  /activeScreen === 'home'\s*\?\s*'lg:col-span-4'\s*:\s*'lg:col-span-3'/,
-  'the primary screen container must use four desktop columns on home and three on other screens',
+  /activeScreen === 'home'\s*\|\|\s*isMobile\s*\?\s*'lg:col-span-4'\s*:\s*'lg:col-span-3'/,
+  'use all four columns on home and mobile, reserving one for the desktop utility rail elsewhere',
 );
 
 assert.match(

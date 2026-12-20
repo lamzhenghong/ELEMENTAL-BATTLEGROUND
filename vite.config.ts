@@ -4,15 +4,22 @@ import path from 'path';
 import { readFileSync } from 'node:fs';
 import {defineConfig} from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import {version} from './package.json';
 
-export default defineConfig(() => {
+export default defineConfig(({command}) => {
+  const commit = process.env.VERCEL_GIT_COMMIT_SHA;
+  const build = command === 'serve' ? 'dev' : commit?.match(/^[a-f0-9]{7,40}$/i)
+    ? commit.slice(0, 7) : Date.now().toString(36);
   return {
+    define: { __GAME_BUILD__: JSON.stringify(build) },
     plugins: [
       react(), 
       tailwindcss(),
       {
-        name: 'game-font-licenses',
+        name: 'game-release-assets',
+        transformIndexHtml: () => [{ tag: 'meta', attrs: {name: 'game-build', content: build}, injectTo: 'head' }],
         generateBundle() {
+          this.emitFile({type: 'asset', fileName: 'release.json', source: JSON.stringify({version, build})});
           for (const font of ['inter', 'space-grotesk', 'jetbrains-mono']) {
             this.emitFile({
               type: 'asset',
@@ -23,12 +30,13 @@ export default defineConfig(() => {
         },
       },
       VitePWA({
-        // Keep the running tab and its lazy chunks on the same version.
-        // The waiting worker takes over after the last game tab closes.
-        registerType: 'prompt',
-        workbox: {
-          skipWaiting: false,
-          clientsClaim: true,
+        // The worker updates files; each game tab decides when play can safely restart.
+        strategies: 'injectManifest',
+        srcDir: 'src',
+        filename: 'sw.ts',
+        injectRegister: false,
+        injectManifest: {
+          rollupFormat: 'iife',
           globPatterns: ['**/*.{js,css,html,png,jpg,webp,svg,mp4,woff2}', 'licenses/*.txt'],
         },
         manifest: {

@@ -6,8 +6,9 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Coins, ShoppingBag, Clock, Shield, Sparkles,
-  Snowflake, Sparkle, BookOpen, Layers, CheckCircle2 
+  Snowflake, Sparkle, BookOpen, Layers, CheckCircle2, Gem, Pickaxe, Lock
 } from 'lucide-react';
+import ArtifactSlotIcon from './artifacts/ArtifactSlotIcon';
 import { SaveState, Artifact, ArtifactSlot, ArtifactSet } from '../types';
 import { ARTIFACT_SETS, ARTIFACT_NAMES } from '../data/artifacts';
 import { AetheriaAudioEngine } from '../utils/audio';
@@ -365,31 +366,12 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
   };
 
   return (
-    <div className="bg-[#0b0f19]/70 border border-white/10 p-6 rounded-xl shadow-[0_4px_30px_rgba(0,0,0,0.4)] backdrop-blur-md space-y-6">
-      
-      {/* Shop Header Row */}
-      <div className="flex flex-col md:flex-row gap-4 justify-between items-start md:items-center border-b border-white/5 pb-4">
-        <div>
-          <h3 className="text-sm font-black text-slate-200 uppercase tracking-widest flex items-center gap-2 font-display">
-            <Coins className="w-4 h-4 text-[#fbbf24] animate-bounce" />
-            Celestial Gems Shop
-          </h3>
-          <p className="text-[10px] text-slate-400 mt-1">
-            Exchange your earned Aether Gems for leveling materials, powerful artifacts, and rare combat damage skins.
-          </p>
-        </div>
-
-        {/* Refresh Timer Display */}
-        <div className="flex items-center gap-2 bg-black/45 px-3 py-1.5 rounded-lg border border-white/5 font-mono select-none">
-          <Clock className="w-3.5 h-3.5 text-indigo-400 animate-pulse" />
-          <div className="text-[10px] text-slate-400 uppercase tracking-widest font-bold">
-            Refreshes In: <span className="text-indigo-300 font-extrabold">{timeLeft}</span>
-          </div>
-        </div>
+    <div className="menu-sheet shop-sheet">
+      <div className="section-mast">
+        <h3><Gem /> Celestial Gems Shop</h3>
+        <span className="reset-clock"><Clock size={14} /> Refresh in <b>{timeLeft}</b></span>
       </div>
-
-      {/* Shop Items Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="offer-grid">
         {shopItems.map((item) => {
           const isPurchased = (stock.purchasedShopItemIds || []).includes(item.id);
           const canAfford = saveState.aetherGems >= item.price;
@@ -407,9 +389,11 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
             rarityColor = 'text-blue-400 bg-blue-500/5 border-blue-500/20';
           }
 
-          let iconElement = <Layers className="w-6 h-6" />;
-          if (item.type === 'material') {
-            iconElement = <BookOpen className="w-6 h-6 text-emerald-400" />;
+          let iconElement = <Layers />;
+          if (item.type === 'artifact' && item.artifactSlot) {
+            iconElement = <ArtifactSlotIcon slot={item.artifactSlot} />;
+          } else if (item.type === 'material') {
+            iconElement = item.materialId === 'ore_exp' ? <Pickaxe /> : <BookOpen />;
           } else if (item.type === 'skin') {
             if (item.skinId === 'Ice') iconElement = <Snowflake className="w-6 h-6 text-sky-400" />;
             else if (item.skinId === 'Void') iconElement = <Sparkle className="w-6 h-6 text-violet-500" />;
@@ -419,44 +403,28 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
           return (
             <div 
               key={item.id} 
-              className={`border rounded-xl p-4.5 flex flex-col justify-between space-y-4 transition-all relative ${
+              data-rarity={item.rarity} data-sold={Boolean(isPurchased || isOwnedSkin)}
+              className={`offer border flex flex-col justify-between  transition-all relative ${
                 isPurchased || isOwnedSkin
                   ? 'bg-black/25 border-white/5 opacity-55' 
                   : `bg-[#060811]/45 hover:bg-[#070b16]/65 border-white/10 hover:border-white/20 hover:scale-[1.01] ${glowColor}`
               }`}
             >
               {/* Rarity Tag */}
-              <div className="flex justify-between items-start">
-                <span className={`text-[7.5px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border ${rarityColor}`}>
-                  {item.rarity}
-                </span>
-                
-                {item.type === 'skin' && (
-                  <span className="text-[7.5px] font-black uppercase tracking-widest text-indigo-400 bg-indigo-500/5 border border-indigo-500/10 px-2 py-0.5 rounded-full">
-                    Skin
-                  </span>
-                )}
+              <div className="offer-tags">
+                <span className={rarityColor}>{item.rarity}</span>
+                <span>{item.type === 'artifact' ? item.artifactSlot : item.type}</span>
               </div>
-
-              {/* Central Item Display */}
-              <div className="flex flex-col items-center text-center space-y-2 py-2">
-                <div className="w-12 h-12 rounded-full bg-black/45 border border-white/5 flex items-center justify-center shadow-inner">
-                  {iconElement}
-                </div>
-                <div className="space-y-1">
-                  <h4 className="text-[11.5px] font-black text-slate-200 uppercase tracking-tight line-clamp-1 leading-snug">
-                    {item.name}
-                  </h4>
-                  <p className="text-[9.5px] text-slate-400 line-clamp-2 h-7 leading-relaxed px-1">
-                    {item.description}
-                  </p>
-                </div>
+              <div className="offer-content">
+                <div className="offer-icon" aria-hidden="true">{iconElement}</div>
+                <h4>{item.name}</h4>
+                <p>{item.description}</p>
               </div>
 
               {/* Price & Purchase Footer */}
               <div className="space-y-3 pt-2 border-t border-white/5">
                 <div className="flex items-center justify-center gap-1 font-mono">
-                  <Sparkles className="w-3.5 h-3.5 text-[#fbbf24]" />
+                  <Gem size={14} className="text-sky-300" />
                   <span className="text-xs font-black text-slate-200">{item.price.toLocaleString()}</span>
                   <span className="text-[8px] font-black text-slate-500 uppercase tracking-wider pl-0.5">Gems</span>
                 </div>
@@ -470,7 +438,7 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
                     disabled
                     className="w-full py-2 bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 rounded-lg flex items-center justify-center gap-1.5 text-[9px] font-black uppercase tracking-wider font-mono cursor-not-allowed"
                   >
-                    🔒 Owned
+                    <Lock size={13} /> Owned
                   </button>
                 ) : (
                   <button

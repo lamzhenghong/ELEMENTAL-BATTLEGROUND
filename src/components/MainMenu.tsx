@@ -8,7 +8,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { GAME_VERSION } from '../config/gameVersion';
+import VersionBadge from './ui/VersionBadge';
 import type { ReactNode } from 'react';
 import { AetheriaAudioEngine } from '../utils/audio';
 import { isMenuClickTarget } from '../utils/menuPresentation';
@@ -68,7 +68,7 @@ export default function MainMenu({
           <span>Elemental Battleground</span>
         </div>
         <div className="aether-main-menu__header-actions">
-          <span>V{GAME_VERSION} Live</span>
+          <VersionBadge />
           {saveStatus}
           <button type="button" onClick={onToggleBgm} aria-label="Toggle background music" aria-pressed={bgmEnabled} data-music-toggle>
             {bgmEnabled ? <Volume2 /> : <VolumeX />}
@@ -81,7 +81,7 @@ export default function MainMenu({
         <div className="aether-main-menu__title">
           <div><i />Dawning Core<i /></div>
           <h1><span>ELEMENTAL</span><span>BATTLEGROUND</span></h1>
-          <p>Realtime Elemental RPG</p>
+          <p>Elemental Action RPG</p>
         </div>
 
         <button type="button" className="aether-main-menu__start" onClick={onStart}>

@@ -17,7 +17,7 @@ export default function ElementalReactionsModal({ isOpen, onClose }: ElementalRe
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
       <div 
         className="relative w-full max-w-4xl bg-gradient-to-b from-[#111625] to-[#070911] border border-white/10 rounded-2xl p-6 md:p-8 shadow-[0_20px_50px_rgba(99,102,241,0.25)] flex flex-col max-h-[85vh] overflow-hidden"
-        id="reactions_cheat_sheet_modal_body"
+        id="reactions_cheat_sheet_modal_body" role="dialog" aria-modal="true" aria-label="Elemental Reactions"
       >
         {/* Glow decoration */}
         <div className="absolute -top-24 -left-24 w-48 h-48 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -31,10 +31,10 @@ export default function ElementalReactionsModal({ isOpen, onClose }: ElementalRe
             </div>
             <div>
               <h3 className="text-xl md:text-2xl font-black text-slate-100 uppercase tracking-widest font-display">
-                Elemental Reaction Matrix
+                Elemental Reactions
               </h3>
               <p className="text-xs text-slate-400 font-mono uppercase mt-0.5">
-                Scientific Combat Ledger & Formula Multiplication Cheat-Sheet
+                Element pairs and combat effects
               </p>
             </div>
           </div>
