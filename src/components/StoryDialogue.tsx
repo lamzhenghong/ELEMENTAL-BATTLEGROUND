@@ -20,10 +20,11 @@ interface StoryDialogueProps {
   line: StoryDialogueLine;
   onNext: () => void;
   onSkip: () => void;
+  immediateText?: boolean;
 }
 
-export default function StoryDialogue({ line, onNext, onSkip }: StoryDialogueProps) {
-  const reducedMotion = useReducedMotion();
+export default function StoryDialogue({ line, onNext, onSkip, immediateText = false }: StoryDialogueProps) {
+  const reducedMotion = useReducedMotion() || immediateText;
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isTyping, setIsTyping] = useState(true);
 

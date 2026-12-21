@@ -23,7 +23,7 @@ import {
   type CombatPartyEffectState
 } from '../utils/combatPartyEffects';
 import { canTriggerElementalReaction, createReactionContext, type CombatDamageSource } from '../utils/reactionSources';
-import { getReactionDamageOutcome, getSpecialUltimateStatDamage, getStatScaledAttackDamage } from '../utils/combatDamage';
+import { getReactionDamageOutcome, getStatScaledAttackDamage } from '../utils/combatDamage';
 import { SPECIAL_ULTIMATE_COMBOS } from '../utils/specialUltimates';
 import CharacterRoleBadge from './CharacterRoleBadge';
 
@@ -272,10 +272,7 @@ export default function CharacterKitTestPage() {
   const useSpecialUltimate = () => {
     const combo = SPECIAL_ULTIMATE_COMBOS.find(candidate => candidate.requiredCharacterIds.includes(characterId));
     if (!combo) return;
-    const partnerId = combo.requiredCharacterIds.find(id => id !== characterId)!;
-    const partner = PLAYABLE_CHARACTERS.find(candidate => candidate.id === partnerId)!;
-    const partnerAtk = applyRoleStatModifiers(partner.baseStats, partner.role).atk;
-    const damage = getSpecialUltimateStatDamage(adjustedStats.atk, [adjustedStats.atk, partnerAtk], combo.damageMultiplier);
+    const damage = getStatScaledAttackDamage(adjustedStats.atk, combo.damageMultiplier);
     setEnemy(applyDirectHit(enemy, 'special-ultimate', damage, combo.damageElement));
     log(`${combo.name}: ${damage} base direct damage. Existing shields and fields preserved.`);
   };

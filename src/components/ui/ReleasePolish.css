@@ -84,6 +84,18 @@
 .ruins-finale[data-victory=false] { --result-ink: #ff8797; }
 .ruins-finale__title { font-family: Georgia, serif; color: var(--result-ink); }
 .ruins-finale button { min-height: 44px; }
+@media (max-height:500px) and (min-width:540px) {
+  .ruins-finale { max-width:700px; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); align-items:center; gap:8px 14px; padding:10px 14px; }
+  .ruins-finale > * { margin-block:0!important; min-width:0; }
+  .ruins-finale > .battle-result__crest { width:40px; height:40px; grid-column:1; }
+  .ruins-finale > .battle-result__crest svg { width:22px; height:22px; }
+  .ruins-finale__heading { grid-column:1; }
+  .ruins-finale__heading h3 { font-size:19px; }
+  .ruins-finale__rewards { grid-column:2; grid-row:1 / span 2; padding:8px; border-radius:5px; }
+  .ruins-finale__rewards > div { margin-top:5px; }
+  .ruins-finale__rewards > div:first-of-type { flex-wrap:wrap; gap:4px; }
+  .ruins-finale__action { grid-column:1/-1; padding:8px; }
+}
 .battle-defeat section { background: linear-gradient(165deg, #261321, #08101c 50%); }
 .battle-end__summary h3 { font-family: Georgia, serif; }
 .battle-result__crest {
@@ -131,6 +143,14 @@
 }
 .battle-combo__counter > div:first-child { color: var(--combo-ink); letter-spacing: 0; }
 .battle-combo__counter > div:last-child { letter-spacing: 0; }
+.battle-conditions .battle-followup { gap:4px; color:#9ff0cc; border:1px solid #6edebf55; border-radius:3px; padding:2px 5px; background:#0c2426; font-size:10px; letter-spacing:0; }
+.battle-conditions .battle-followup[data-kind="vapor"] { color:#ffd39c; border-color:#ffab7355; background:#2b1b16; }
+.battle-conditions .battle-followup[data-kind="exposed"] { color:#ffe6a0; border-color:#ffd87b55; background:#2c2616; }
+.battle-followup b { font-variant-numeric:tabular-nums; }
+.battle-stage[data-motion=false] :is(.critical-health-character,.critical-health-vignette,.sunny-beams-overlay,.perfect-dodge-flash) { animation:none!important; }
+.battle-stage[data-motion=false] .boss-arrival { animation:none; }
+.battle-stage[data-motion=false] .perfect-dodge-flash { opacity:.12; }
+@media(max-height:450px) { .battle-conditions .battle-followup { font-size:9px; padding:1px 3px; } .battle-followup svg { display:none; } }
 @media(max-height:450px) {
   .battle-weather-strip { padding: 4px 9px; gap: 7px; }
   .battle-weather-strip > svg { width: 17px; height: 17px; }

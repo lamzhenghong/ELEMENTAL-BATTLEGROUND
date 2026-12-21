@@ -14,15 +14,17 @@ interface StoryCutsceneProps {
   onChoice?: (decisionId: string, optionId: string) => void;
   onComplete: () => void;
   backgroundGradient?: string; // Optional custom background
+  motionIntensity?: number;
+  screenShakeEnabled?: boolean;
 }
 
-export default function StoryCutscene({ scene, choice, onChoice, onComplete, backgroundGradient }: StoryCutsceneProps) {
+export default function StoryCutscene({ scene, choice, onChoice, onComplete, backgroundGradient, motionIntensity = 70, screenShakeEnabled = true }: StoryCutsceneProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isShaking, setIsShaking] = useState(false);
   const [isFlashing, setIsFlashing] = useState(false);
   const [isChoosing, setIsChoosing] = useState(false);
   const [failedArtworkId, setFailedArtworkId] = useState<StoryBackgroundId | null>(null);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useReducedMotion() || motionIntensity === 0;
   const dialogRef = useRef<HTMLDivElement>(null);
 
   const slides = scene.slides;
@@ -38,7 +40,7 @@ export default function StoryCutscene({ scene, choice, onChoice, onComplete, bac
     setIsFlashing(false);
     if (!currentLine || reducedMotion) return;
 
-    if (currentLine.effect === 'shake') {
+    if (currentLine.effect === 'shake' && screenShakeEnabled) {
       setIsShaking(true);
       const timer = setTimeout(() => setIsShaking(false), 400);
       return () => clearTimeout(timer);
@@ -49,7 +51,7 @@ export default function StoryCutscene({ scene, choice, onChoice, onComplete, bac
       const timer = setTimeout(() => setIsFlashing(false), 300);
       return () => clearTimeout(timer);
     }
-  }, [currentIndex, currentLine, reducedMotion]);
+  }, [currentIndex, currentLine, reducedMotion, screenShakeEnabled]);
 
   if (!currentLine) {
     onComplete();
@@ -153,6 +155,7 @@ export default function StoryCutscene({ scene, choice, onChoice, onComplete, bac
         <StoryDialogue
           key={currentIndex}
           line={currentLine}
+          immediateText={Boolean(reducedMotion)}
           onNext={handleNext}
           onSkip={handleSkip}
         />

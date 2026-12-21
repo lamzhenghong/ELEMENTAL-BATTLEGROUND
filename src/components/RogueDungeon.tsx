@@ -146,7 +146,7 @@ export default function RogueDungeon({
             {isWin ? <Award className="w-8 h-8" /> : <ShieldAlert className="w-8 h-8" />}
         </div>
 
-        <div className="space-y-1">
+        <div className="ruins-finale__heading space-y-1">
             <h3 className="ruins-finale__title text-2xl font-black uppercase">
             {isWin ? 'Ruins cleared' : 'Run ended'}
           </h3>
@@ -156,7 +156,7 @@ export default function RogueDungeon({
         </div>
 
         {isWin ? (
-          <div className="border border-white/5 bg-slate-950/50 p-4 rounded-xl space-y-3 font-mono">
+          <div className="ruins-finale__rewards border border-white/5 bg-slate-950/50 p-4 rounded-xl space-y-3 font-mono">
             <span className="text-[10px] text-slate-500 uppercase block font-black border-b border-white/5 pb-1">Clear bonus</span>
             <div className="flex justify-around text-xs">
                 <span className="text-cyan-300 font-extrabold flex items-center gap-1"><Gem size={15} /> +500 GEMS</span>
@@ -191,7 +191,7 @@ export default function RogueDungeon({
             AetheriaAudioEngine.playClick();
             changeRun(null);
           }}
-          className={`w-full p-3 font-black text-xs uppercase tracking-widest rounded-lg cursor-pointer transition-all ${
+            className={`ruins-finale__action w-full p-3 font-black text-xs uppercase tracking-widest rounded-lg cursor-pointer transition-all ${
             isWin 
               ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-md shadow-amber-400/20' 
               : 'bg-slate-900 hover:bg-slate-800 border border-white/10 text-slate-200'

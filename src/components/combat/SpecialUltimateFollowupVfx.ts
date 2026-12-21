@@ -15,8 +15,9 @@ export const drawSpecialUltimateFollowupVfx = (
   now: number,
   reducedEffects: boolean,
 ) => {
+  if (!state.livingStorm && !state.boilingPoint) return;
   const targetsById = new Map(targets.filter(target => target.hp > 0).map(target => [String(target.id), target]));
-  const pulse = 0.72 + Math.sin(now / 180) * 0.18;
+  const pulse = reducedEffects ? .72 : 0.72 + Math.sin(now / 180) * 0.18;
 
   if (state.livingStorm) {
     const linkedTargets = state.livingStorm.linkedTargetIds
@@ -29,15 +30,15 @@ export const drawSpecialUltimateFollowupVfx = (
       ctx.strokeStyle = '#86efac';
       ctx.lineWidth = reducedEffects ? 1.5 : 2;
       ctx.setLineDash([8, 7]);
-      ctx.lineDashOffset = -(now / 35) % 30;
+      ctx.lineDashOffset = reducedEffects ? 0 : -(now / 35) % 30;
+      ctx.beginPath();
       for (let index = 1; index < linkedTargets.length; index += 1) {
         const previous = linkedTargets[index - 1];
         const current = linkedTargets[index];
-        ctx.beginPath();
         ctx.moveTo(previous.x, previous.y);
         ctx.lineTo(current.x, current.y);
-        ctx.stroke();
       }
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -55,6 +56,7 @@ export const drawSpecialUltimateFollowupVfx = (
 
   if (state.boilingPoint) {
     Object.values(state.boilingPoint.targets).forEach(effectTarget => {
+      if (state.boilingPoint!.remainingDuration <= 0 && effectTarget.vulnerabilityRemaining <= 0) return;
       const target = targetsById.get(effectTarget.id);
       if (!target) return;
 
@@ -66,6 +68,10 @@ export const drawSpecialUltimateFollowupVfx = (
       ctx.arc(target.x, target.y, target.radius + 8 + pulse * 2, 0, Math.PI * 2);
       ctx.stroke();
 
+      if (state.boilingPoint!.remainingDuration <= 0) {
+        ctx.restore();
+        return;
+      }
       const pipRadius = Math.max(2, Math.min(3.5, target.radius * 0.12));
       for (let stack = 0; stack < 5; stack += 1) {
         const angle = -Math.PI * 0.9 + (Math.PI * 0.45 * stack);

@@ -171,6 +171,8 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
                   exit={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.98 }}
                   transition={{ duration: reducedMotion ? 0 : 0.2 }}
                   data-quest-id={q.id}
+                  data-quest-group={q.group || 'normal'}
+                  data-ready={q.completed && !claimed}
                   data-quest-state={claimed ? 'claimed' : 'active'}
                   className="quest-completion-card p-3 bg-black/40 rounded-lg border border-white/5 flex flex-col gap-2 relative overflow-hidden group"
                 >
@@ -227,7 +229,7 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
 
                   {/* Progress bar info */}
                   <div className="flex items-center gap-2 text-[9px] font-mono text-slate-400 mt-1">
-                    <div className="bg-slate-950 rounded-sm flex-1 h-2 overflow-hidden border border-white/5">
+                    <div className="quest-progress-track flex-1 h-2 overflow-hidden border border-white/5" role="progressbar" aria-label={q.name} aria-valuemin={0} aria-valuemax={Math.max(1,q.targetValue)} aria-valuenow={Math.max(0, Math.min(q.currentValue,q.targetValue))}>
                       <div
                         data-quest-progress
                         className="bg-gradient-to-r from-emerald-500 to-emerald-400 h-full shadow-[0_0_8px_rgba(52,211,153,0.5)] transition-all duration-350"

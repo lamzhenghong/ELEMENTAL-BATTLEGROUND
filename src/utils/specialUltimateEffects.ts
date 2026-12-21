@@ -92,6 +92,17 @@ export const createSpecialUltimateEffectState = (): SpecialUltimateEffectState =
   livingStorm: null,
 });
 
+export function getSpecialUltimateFollowupReadout(state: SpecialUltimateEffectState) {
+  if (state.livingStorm && state.livingStorm.remainingDuration > 0) {
+    return { kind: 'storm' as const, title: 'Living Storm Network', seconds: Math.ceil(state.livingStorm.remainingDuration) };
+  }
+  if (state.boilingPoint && state.boilingPoint.remainingDuration > 0) {
+    return { kind: 'vapor' as const, title: 'Vapor Pressure', seconds: Math.ceil(state.boilingPoint.remainingDuration) };
+  }
+  const exposed = state.boilingPoint ? Math.max(0, ...Object.values(state.boilingPoint.targets).map(target => target.vulnerabilityRemaining)) : 0;
+  return exposed > 0 ? { kind: 'exposed' as const, title: 'Boss exposed', seconds: Math.ceil(exposed) } : null;
+}
+
 export const clearSpecialUltimateEffects = (_state: SpecialUltimateEffectState): SpecialUltimateEffectState => {
   return createSpecialUltimateEffectState();
 };

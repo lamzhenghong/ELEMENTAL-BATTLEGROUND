@@ -6,6 +6,7 @@ import {
   clearSpecialUltimateEffects,
   createSpecialUltimateEffectState,
   getSpecialUltimateDamageMultiplier,
+  getSpecialUltimateFollowupReadout,
   registerSpecialUltimateDirectHit,
   tickSpecialUltimateEffects,
 } from './specialUltimateEffects';
@@ -51,6 +52,7 @@ test('late Boiling Point detonation keeps its full four-second boss vulnerabilit
   }
 
   state = tickSpecialUltimateEffects(state, 1).state;
+  assert.deepEqual(getSpecialUltimateFollowupReadout(state), { kind: 'exposed', title: 'Boss exposed', seconds: 3 });
   assert.equal(getSpecialUltimateDamageMultiplier(state, boss.id), 1.1);
   assert.equal(registerSpecialUltimateDirectHit(state, boss.id, 300).events.length, 0, 'Pressure cannot stack after ten seconds');
 
@@ -59,6 +61,7 @@ test('late Boiling Point detonation keeps its full four-second boss vulnerabilit
   state = tickSpecialUltimateEffects(state, 0.1).state;
   assert.equal(getSpecialUltimateDamageMultiplier(state, boss.id), 1);
   assert.equal(state.boilingPoint, null);
+  assert.equal(getSpecialUltimateFollowupReadout(state), null);
 });
 
 test('Living Storm links five priority targets and caps echoed damage', () => {
@@ -72,6 +75,7 @@ test('Living Storm links five priority targets and caps echoed damage', () => {
     elite,
   ];
   let state = activateLivingStormNetwork(createSpecialUltimateEffectState(), targets, 1000);
+  assert.deepEqual(getSpecialUltimateFollowupReadout(state), { kind: 'storm', title: 'Living Storm Network', seconds: 12 });
   assert.deepEqual(state.livingStorm?.linkedTargetIds, [boss.id, elite.id, 'normal-1', 'normal-2', 'normal-3']);
 
   const firstHit = registerSpecialUltimateDirectHit(state, 'normal-1', 10_000);

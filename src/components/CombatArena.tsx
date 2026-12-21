@@ -222,11 +222,13 @@ import {
   clearSpecialUltimateEffects,
   createSpecialUltimateEffectState,
   getSpecialUltimateDamageMultiplier,
+  getSpecialUltimateFollowupReadout,
   registerSpecialUltimateDirectHit,
   tickSpecialUltimateEffects,
   type SpecialUltimateEffectEvent,
 } from '../utils/specialUltimateEffects';
 import { drawSpecialUltimateFollowupVfx } from './combat/SpecialUltimateFollowupVfx';
+import { drawPlayerCore } from './combat/PlayerCoreRenderer';
 import {
   getCriticalHealthBlinkAlpha,
   getDamageSkinTextPresentation,
@@ -2709,7 +2711,7 @@ export default function CombatArena({
         setSpecialUltPresentation(prev => prev ? { ...prev, phase: 'impact' } : prev);
       }
 
-      for (let i = 0; i < 64; i++) {
+      for (let i = 0; i < (isMobile ? 24 : 48); i++) {
         const particle = new CombatParticle(px, py, Math.random() > 0.45 ? impactColor : secondaryColor, 5);
         particle.vx *= combo.style === 'vapor' ? 3.2 : 2.5;
         particle.vy *= combo.style === 'vapor' ? 3.2 : 2.8;
@@ -4253,7 +4255,7 @@ export default function CombatArena({
         specialUltimateEffectsRef.current,
         enemiesRef.current,
         now,
-        feedbackQuality === 'low',
+        feedbackQuality === 'low' || motionIntensityRef.current === 0,
       );
 
       // --- PLAYER MOVEMENT CONTROL ---
@@ -5338,7 +5340,7 @@ export default function CombatArena({
       // --- DRAW PLAYER CORE SHIELD AND MODEL ---
       ctx.save();
       ctx.translate(visualRecoilRef.current.x, visualRecoilRef.current.y);
-      ctx.globalAlpha = getCriticalHealthBlinkAlpha(currentActiveChar.currentHp, currentActiveChar.maxHp, now);
+      ctx.globalAlpha = motionIntensityRef.current > 0 ? getCriticalHealthBlinkAlpha(currentActiveChar.currentHp, currentActiveChar.maxHp, now) : 1;
       drawArtifactResonanceAura(
         ctx,
         artifactProgressByCharacterRef.current[currentActiveChar.id] || [],
@@ -5348,23 +5350,7 @@ export default function CombatArena({
         now,
         feedbackQuality,
       );
-      ctx.beginPath();
-      ctx.arc(playerRef.current.x, playerRef.current.y, playerRef.current.radius, 0, Math.PI * 2);
-      ctx.fillStyle = getElementColorHex(currentActiveChar.element);
-      ctx.shadowBlur = 15;
-      ctx.shadowColor = getElementColorHex(currentActiveChar.element);
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      // Draw Sword line indicators pointing to look vector
-      ctx.beginPath();
-      ctx.moveTo(playerRef.current.x, playerRef.current.y);
-      ctx.lineTo(playerRef.current.x + playerRef.current.lastDirX * 25, playerRef.current.y + playerRef.current.lastDirY * 25);
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 3;
-      ctx.stroke();
+      drawPlayerCore(ctx, playerRef.current, currentActiveChar.element, getElementColorHex(currentActiveChar.element), isMobile);
 
       // If Crystallize shield is loaded
       if (currentShieldActive && currentShieldWeight > 0) {
@@ -6103,6 +6089,7 @@ export default function CombatArena({
     }
   }, [canPlay, isMobile]);
   const hasLivingParty = combatParty.some(member => member.currentHp > 0);
+  const specialFollowup = getSpecialUltimateFollowupReadout(specialUltimateEffectsRef.current);
   const activeSkillCooldown = activeChar?.id === 'raijin' && isPortraitTierActive(activeChar.portraitLevel ?? 0, 3)
     && portraitCombatRef.current.raijinSkillRecastAvailable && portraitCombatRef.current.raijinSkillRecastWindow > 0
       ? 0 : activeChar?.skillCooldownRemaining ?? 0;
@@ -6156,6 +6143,7 @@ export default function CombatArena({
       className="battle-stage"
       data-touch={isMobile}
       data-started={battleStarted}
+      data-motion={motionIntensity > 0}
       style={{ '--battle-accent': activeChar ? getElementColorHex(activeChar.element) : battlefield.accent } as React.CSSProperties}
     >
       <div className="battle-header" inert={isPaused || isGameOver || storyVictory || dungeonVictory}>
@@ -6177,6 +6165,9 @@ export default function CombatArena({
               <Sparkles /> Echo {activeAetherEcho.rarity} x{activeAetherEcho.damageMultiplier}
             </span>}
             {!storyMode && !dungeonMode && <span className="battle-points">{gameScore} pts</span>}
+            {specialFollowup && <span className="battle-followup" data-kind={specialFollowup.kind} aria-label={`${specialFollowup.title}, ${specialFollowup.seconds} seconds remaining`}>
+              <Sparkles /> <span>{specialFollowup.title}</span> <b>{specialFollowup.seconds}s</b>
+            </span>}
           </div>
         </div>
         <div className="battle-bonuses">

@@ -36,6 +36,8 @@ interface StoryModeProps {
   onStartStoryBattle: (config: { stageId: string; isHardMode: boolean; isCharStory: boolean; choiceSelections: StoryChoiceSelections; charId?: string; act?: number }) => void;
   devCheatsEnabled: boolean;
   playerUsername?: string | null;
+  motionIntensity?: number;
+  screenShakeEnabled?: boolean;
   onShowAlert: (msg: string, sol: string, typ: 'error' | 'success' | 'info') => void;
 }
 
@@ -48,6 +50,8 @@ export default function StoryMode({
   onStartStoryBattle,
   devCheatsEnabled,
   playerUsername,
+  motionIntensity,
+  screenShakeEnabled,
   onShowAlert
 }: StoryModeProps) {
   const [activeTab, setActiveTab] = useState<'campaign' | 'characters' | 'memories'>('campaign');
@@ -264,6 +268,8 @@ export default function StoryMode({
         {activeCutsceneScene && (
           <StoryCutscene
             scene={activeCutsceneScene}
+            motionIntensity={motionIntensity}
+            screenShakeEnabled={screenShakeEnabled}
             choice={activeCutsceneChoice ?? undefined}
             onChoice={handleCutsceneChoice}
             onComplete={() => {

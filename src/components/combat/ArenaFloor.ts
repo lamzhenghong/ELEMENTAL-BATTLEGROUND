@@ -40,6 +40,26 @@ function paintFloor(ctx: CanvasRenderingContext2D, location: ArenaLocation, widt
   glow.addColorStop(1, '#02050d80');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, width, height);
+  // Static material detail is painted once into the half-resolution floor cache.
+  // Keep it below telegraph contrast and use a deterministic pattern.
+  let seed = Array.from(location.id).reduce((hash, char) => (Math.imul(hash, 31) + char.charCodeAt(0)) | 0, 17);
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+    return (seed >>> 0) / 4294967296;
+  };
+  const luminous = ['gate', 'astral', 'sky', 'rift', 'core', 'arena', 'reliquary'].includes(location.motif);
+  for (let y = 0; y < height; y += 96) {
+    for (let x = 0; x < width; x += 96) {
+      ctx.fillStyle = random() > .5 ? '#ffffff06' : '#02071112';
+      ctx.fillRect(x + 2, y + 2, 92, 92);
+      ctx.strokeStyle = luminous ? `${location.accent}12` : '#0a10172a';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x + 10 + random() * 42, y + 10 + random() * 40);
+      ctx.lineTo(x + 52 + random() * 34, y + 64 + random() * 23);
+      ctx.stroke();
+    }
+  }
   ctx.strokeStyle = `${location.seam}70`;
   ctx.lineWidth = 4;
 
@@ -176,4 +196,19 @@ function paintFloor(ctx: CanvasRenderingContext2D, location: ArenaLocation, widt
   shadow.addColorStop(1, '#02050baa');
   ctx.fillStyle = shadow;
   ctx.fillRect(0, 0, width, height);
+
+  ctx.strokeStyle = `${location.accent}65`;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(25, 25, width - 50, height - 50);
+  ctx.strokeStyle = `${location.seam}70`;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(37, 37, width - 74, height - 74);
+  for (const x of [64, width - 64]) for (const y of [64, height - 64]) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.PI / 4);
+    ctx.strokeStyle = `${location.accent}65`;
+    ctx.strokeRect(-14, -14, 28, 28);
+    ctx.restore();
+  }
 }

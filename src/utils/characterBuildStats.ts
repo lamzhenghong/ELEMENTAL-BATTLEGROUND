@@ -3,6 +3,7 @@ import { WEAPONS_DATABASE } from '../data/weapons';
 import type { Artifact, ArtifactSet, PlayableCharacter, Weapon } from '../types';
 import { getAccumulatedPortraitBuffs } from './portraits';
 import { getWeaponSecondaryStats, resolveWeaponEffect } from './weaponEffects';
+import { applyRoleStatModifiers, ROLE_MODIFIERS } from './characterRoles';
 
 export const nextWeaponLevel = (weapon: Weapon): Weapon => weapon.level >= 50
   ? weapon
@@ -129,6 +130,8 @@ export const calculateCharacterBuildStats = ({
   atk = Math.round(atk * (1 + portraitBuffs.atk));
   critRate += portraitBuffs.critRate;
   critDmg += portraitBuffs.critDmg;
+  const role = character.role ?? 'sub-dps';
+  const roleStats = applyRoleStatModifiers({ hp, atk, def }, role);
 
   return {
     charMultiplier,
@@ -151,6 +154,8 @@ export const calculateCharacterBuildStats = ({
     finalHp: hp,
     finalDef: def,
     finalAtk: atk,
+    roleStats,
+    roleModifiers: ROLE_MODIFIERS[role],
     finalCritRate: critRate * 100,
     finalCritDmg: critDmg * 100,
     finalEnergyRecharge: weaponSecondaryStats.energyRecharge + portraitBuffs.energyRecharge,

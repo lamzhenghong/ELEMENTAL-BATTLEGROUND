@@ -44,6 +44,7 @@ assert.equal(baseBuild.charMultiplier, 1.5);
 assert.equal(baseBuild.finalHp, 1710);
 assert.equal(baseBuild.finalDef, 111);
 assert.equal(baseBuild.finalAtk, 217);
+assert.deepEqual(baseBuild.roleStats, { atk: 250, hp: 1710, def: 111 });
 assert.equal(baseBuild.finalCritRate, 5);
 assert.equal(baseBuild.finalCritDmg, 50);
 assert.equal(baseBuild.finalCooldownReduction, 0);

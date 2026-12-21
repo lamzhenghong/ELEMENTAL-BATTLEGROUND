@@ -231,14 +231,14 @@ export default function InventoryManager({
     setProgressionPresentation({
       event: createCharacterProgressionEvent(charLevel, charLevel + 1),
       before: {
-        hp: buildStats.finalHp,
-        atk: buildStats.finalAtk,
-        def: buildStats.finalDef,
+        hp: buildStats.roleStats.hp,
+        atk: buildStats.roleStats.atk,
+        def: buildStats.roleStats.def,
       },
       after: {
-        hp: nextBuildStats.finalHp,
-        atk: nextBuildStats.finalAtk,
-        def: nextBuildStats.finalDef,
+        hp: nextBuildStats.roleStats.hp,
+        atk: nextBuildStats.roleStats.atk,
+        def: nextBuildStats.roleStats.def,
       },
     });
     onLevelUpCharacter(selectedChar.id);
@@ -300,6 +300,9 @@ export default function InventoryManager({
     setCounts,
     weaponCritRate: bonusCritRate,
     weaponCritDmg: bonusCritDmg,
+    weaponAtkPercent,
+    weaponHpPercent,
+    weaponPhysicalDamagePercent,
     artifactHpPercent: totalArtHpPercent,
     artifactDmgPercent: totalArtDmgPercent,
     artifactCritRate: totalArtCritRate,
@@ -1532,12 +1535,12 @@ export default function InventoryManager({
               <div className="space-y-5 p-6 bg-black/40 border border-white/10 rounded-xl relative">
                 <div className="absolute top-0 bottom-0 left-0 w-1.5 bg-indigo-500 shadow-[0_0_12px_rgba(99,102,241,0.7)]" />
                 <section aria-labelledby="forge-stats-title" className="rounded-xl border border-white/10 bg-black/40 p-4">
-                  <h4 id="forge-stats-title" className="text-sm font-black text-indigo-400 uppercase tracking-widest flex items-center gap-2"><Sparkles className="w-5 h-5 text-indigo-400" />Stats</h4>
+                  <h4 id="forge-stats-title" className="text-sm font-black text-indigo-400 uppercase tracking-widest flex items-center gap-2"><Sparkles className="w-5 h-5 text-indigo-400" />Build Stats</h4>
                   <div className="grid grid-cols-1 gap-2 mt-4">
                     {[
-                      ['ATK', finalAtk, Sword, 'text-rose-400', 'hover:border-rose-500/40'],
-                      ['HP', finalHp, Heart, 'text-emerald-400', 'hover:border-emerald-500/40'],
-                      ['DEF', finalDef, Shield, 'text-blue-400', 'hover:border-blue-500/40'],
+                      ['ATK', buildStats.roleStats.atk, Sword, 'text-rose-400', 'hover:border-rose-500/40'],
+                      ['HP', buildStats.roleStats.hp, Heart, 'text-emerald-400', 'hover:border-emerald-500/40'],
+                      ['DEF', buildStats.roleStats.def, Shield, 'text-blue-400', 'hover:border-blue-500/40'],
                       ['CRIT', `${finalCritRate.toFixed(1)}%`, Zap, 'text-amber-400', 'hover:border-amber-500/40'],
                       ['CRIT DMG', `${finalCritDmg.toFixed(1)}%`, Sparkles, 'text-purple-400', 'hover:border-purple-500/40'],
                       ['Cooldown', `-${finalCdReduction.toFixed(0)}%`, Clock, 'text-cyan-400', 'hover:border-cyan-500/40'],
@@ -1566,15 +1569,19 @@ export default function InventoryManager({
 
                 {showStatBreakdown && (
                   <div id="forge-stat-breakdown-panel" className="space-y-3 text-xs text-slate-400 font-mono">
-                    <p>ATK: base {Math.round(selectedChar.baseStats.atk * charMult)} + growth {Math.round(charLevel * 3.8 * charMult)} + weapon {finalWeaponBaseAtk}{totalArtDmgPercent > 0 ? ` (+${Math.round(totalArtDmgPercent * 100)}% artifact)` : ''}{pBuffs.atk > 0 ? ` (+${Math.round(pBuffs.atk * 100)}% portrait)` : ''} [mult: {charMult}x]</p>
-                    <p>HP: base {Math.round(selectedChar.baseStats.hp * charMult)} + growth {Math.round(charLevel * 14 * charMult)}{totalArtHpPercent > 0 ? ` (+${Math.round(totalArtHpPercent * 100)}% artifact)` : ''}{pBuffs.hp > 0 ? ` (+${Math.round(pBuffs.hp * 100)}% portrait)` : ''}</p>
+                    <p className="text-slate-200">Includes role modifiers. Party resonance and temporary combat buffs apply in battle.</p>
+                    <p>ATK: base {Math.round(selectedChar.baseStats.atk * charMult)} + growth {Math.round(charLevel * 3.8 * charMult)} + weapon {finalWeaponBaseAtk}{weaponAtkPercent > 0 ? ` (+${(weaponAtkPercent * 100).toFixed(1)}% weapon)` : ''}{totalArtDmgPercent > 0 ? ` (+${Math.round(totalArtDmgPercent * 100)}% artifact)` : ''}{pBuffs.atk > 0 ? ` (+${Math.round(pBuffs.atk * 100)}% portrait)` : ''} = {finalAtk}</p>
+                    <p>HP: base {Math.round(selectedChar.baseStats.hp * charMult)} + growth {Math.round(charLevel * 14 * charMult)}{weaponHpPercent > 0 ? ` (+${(weaponHpPercent * 100).toFixed(1)}% weapon)` : ''}{totalArtHpPercent > 0 ? ` (+${Math.round(totalArtHpPercent * 100)}% artifact)` : ''}{pBuffs.hp > 0 ? ` (+${Math.round(pBuffs.hp * 100)}% portrait)` : ''} = {finalHp}</p>
                     <p>DEF: base {Math.round(selectedChar.baseStats.def * charMult)} + growth {Math.round(charLevel * 2.4 * charMult)}{pBuffs.def > 0 ? ` (+${Math.round(pBuffs.def * 100)}% portrait)` : ''}</p>
                     <p>CRIT: base {(selectedChar.baseStats.critRate * 100).toFixed(1)}% + weapon {(bonusCritRate * 100).toFixed(1)}%{totalArtCritRate > 0 ? ` + artifact +${(totalArtCritRate * 100).toFixed(1)}%` : ''}{pBuffs.critRate > 0 ? ` + portrait +${(pBuffs.critRate * 100).toFixed(1)}%` : ''}</p>
                     <p>CRIT DMG: base {(selectedChar.baseStats.critDmg * 100).toFixed(1)}% + weapon {(bonusCritDmg * 100).toFixed(1)}%{totalArtCritDmg > 0 ? ` + artifact +${(totalArtCritDmg * 100).toFixed(1)}%` : ''}{pBuffs.critDmg > 0 ? ` + portrait +${(pBuffs.critDmg * 100).toFixed(1)}%` : ''}</p>
                     {finalElementalDamageBonus > 0 && <p>ELEMENTAL DMG: portrait +{(pBuffs.elementalDamage * 100).toFixed(1)}% = {(finalElementalDamageBonus * 100).toFixed(1)}%</p>}
+                    {weaponPhysicalDamagePercent > 0 && <p>PHYSICAL DMG: weapon +{(weaponPhysicalDamagePercent * 100).toFixed(1)}%</p>}
                     {finalEnergyRecharge > 0 && <p>ENERGY RECHARGE: weapon +{(weaponEnergyRecharge * 100).toFixed(1)}%{pBuffs.energyRecharge > 0 ? ` + portrait +${(pBuffs.energyRecharge * 100).toFixed(1)}%` : ''} = {(finalEnergyRecharge * 100).toFixed(1)}%</p>}
                     {finalElementalMastery > 0 && <p>ELEMENTAL MASTERY: weapon +{weaponElementalMastery.toFixed(0)}{pBuffs.elementalMastery > 0 ? ` + portrait +${pBuffs.elementalMastery.toFixed(0)}` : ''} = {finalElementalMastery.toFixed(0)}</p>}
                     <p>Cooldown: artifact chrono set bonus -{finalCdReduction.toFixed(0)}% skill cooldown duration</p>
+                    <p>Role: ATK x{buildStats.roleModifiers.atk}, HP x{buildStats.roleModifiers.hp}, DEF x{buildStats.roleModifiers.def}. Skill cooldown x{buildStats.roleModifiers.cooldown}.</p>
+                    <p>Final build: ATK {buildStats.roleStats.atk} · HP {buildStats.roleStats.hp} · DEF {buildStats.roleStats.def}</p>
                     <p>{pLvl > 0 ? `Portrait: P0-P${pLvl} active (cumulative)` : 'Portrait: P0 base'}</p>
                   </div>
                 )}

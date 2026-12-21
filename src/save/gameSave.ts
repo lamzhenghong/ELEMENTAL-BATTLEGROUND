@@ -148,7 +148,7 @@ export const normalizeLoadedSaveState = (parsed: Partial<SaveState>): SaveState 
   }
 
   const loadedPartyIds = Array.isArray(parsed.partyIds) ? parsed.partyIds : defaultState.partyIds;
-  merged.partyIds = loadedPartyIds
+  merged.partyIds = [...new Set(loadedPartyIds)]
     .filter(characterId => merged.unlockedCharacterIds.includes(characterId))
     .slice(0, 4);
   if (merged.partyIds.length === 0) {

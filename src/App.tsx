@@ -3631,6 +3631,8 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
                     onStartStoryBattle={handleStartStoryBattle}
                     devCheatsEnabled={devCheatsEnabled}
                     playerUsername={cloudAccount.profile?.username ?? null}
+                    motionIntensity={motionIntensity}
+                    screenShakeEnabled={screenShakeEnabled}
                     onShowAlert={showInGameAlert}
                   />
                 </motion.div>
@@ -3883,6 +3885,8 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
         {activeCutsceneScene && (
           <StoryCutscene
             scene={activeCutsceneScene}
+            motionIntensity={motionIntensity}
+            screenShakeEnabled={screenShakeEnabled}
             onComplete={() => {
               setActiveCutsceneScene(null);
               showInGameAlert("Victory!", storyBattleConfig.payout?.firstClear ? 'First-clear rewards collected.' : 'Stage cleared again.', "success");

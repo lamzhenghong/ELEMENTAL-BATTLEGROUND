@@ -93,7 +93,7 @@ test('migrates removed damage skins and locked themes safely', () => {
 test('restores only unlocked party members and falls back to Marina', () => {
   const restored = normalizeLoadedSaveState({
     unlockedCharacterIds: ['marina', 'aurelia'],
-    partyIds: ['aurelia', 'locked-character', 'marina'],
+    partyIds: ['aurelia', 'aurelia', 'locked-character', 'marina'],
   });
   const fallback = normalizeLoadedSaveState({
     unlockedCharacterIds: ['marina'],
