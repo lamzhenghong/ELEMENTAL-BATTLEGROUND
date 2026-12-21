@@ -19,6 +19,7 @@ export const personalizeCampaignDialogueLine = (
 
   return {
     ...line,
+    ...(line.speaker === 'Eldric Thorne' ? { isPlayer: true } : {}),
     speaker: line.speaker === 'Eldric Thorne' ? playerName : line.speaker,
     text: replacePlayerName(line.text),
   };

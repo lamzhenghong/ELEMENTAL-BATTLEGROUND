@@ -9,6 +9,35 @@
 .reward-flight-label svg { color: var(--reward-reveal-color); flex-shrink: 0; }
 .reward-flight-label small { color: var(--reward-reveal-color); font-size: 10px; }
 .reward-flight-label[data-simple=false] { box-shadow: 0 2px 10px #000a, 0 0 12px color-mix(in srgb, var(--reward-reveal-color) 28%, transparent); }
+.login-days > div { --login-ink: #829cff; background: linear-gradient(155deg,#18253a,#09111e 60%); }
+.login-days > div[data-login-day="3"], .login-days > div[data-login-day="6"] { --login-ink: #7be6ed; }
+.login-days > div:is([data-login-day="4"],[data-login-day="5"],[data-login-day="7"]) { --login-ink: #ffda82; }
+.login-days > div[data-login-day="7"] { border-top: 2px solid #ffda82; }
+.login-days > div[data-login-state="ready"] { border: 1px solid #ffda82; box-shadow: inset 0 3px #ffda82; outline: none; }
+.login-days > div[data-login-state="claimed"] { opacity: .8; border-color: #399a706a; }
+.login-reward-seal { position: relative; isolation: isolate; display: grid; place-items: center; width: 58px; aspect-ratio: 1; border: 1px solid var(--login-ink); border-radius: 5px; color: var(--login-ink); background: #07101c; }
+.login-reward-seal::before { content:""; position:absolute; z-index:-1; inset: 5px; border: 1px solid color-mix(in srgb,var(--login-ink) 45%,transparent); transform: rotate(45deg); }
+.records-group h4 { color:#f1d28c; font: 800 12px/1.35 var(--font-mono,monospace); text-transform: uppercase; padding: 5px 0 9px; border-bottom: 1px solid #ffffff1a; margin-bottom: 7px; }
+.stats-log .records-group .grid { gap: 6px; }
+.stats-log .records-group .grid > div { border-radius: 4px; background: #07111e; border-left: 2px solid #7c9cb044; }
+.reaction-reference { background: #08111d; box-shadow: 0 12px 40px #0009; }
+.reaction-reference__entry { min-width: 0; padding: 12px; border: 1px solid #ffffff25; border-radius: 5px; border-top: 2px solid var(--reaction-ink); background: linear-gradient(115deg,color-mix(in srgb,var(--reaction-ink) 10%,#07101b),color-mix(in srgb,var(--reaction-second) 8%,#07101b)); }
+.reaction-reference__entry h4 { color: #f0f6ff; }
+@media (max-height: 500px) {
+  .stats-log { max-width: min(94vw, 760px); }
+  .stats-log .records-group .grid { grid-template-columns: repeat(auto-fit,minmax(min(100%, 135px),1fr)); }
+  .stats-log .records-group .grid > div { padding: 7px 9px; }
+  .stats-log .records-group h4 { padding: 3px 0; margin-bottom: 4px; }
+  .stats-log > div:first-child, .stats-log > div:last-child { padding: 4px 12px; }
+  .stats-log > div:last-child button { min-height: 36px; }
+  .stats-log .overflow-y-auto { padding: 8px 12px; }
+  .login-reward-seal { width: 36px; flex-shrink: 0; }
+  .reaction-reference { padding: 8px 12px; }
+  .reaction-reference > div:first-child { padding: 4px 0; }
+  .reaction-reference > .overflow-y-auto { padding-block: 8px; }
+  .reaction-reference > div:last-child { padding-top: 5px; }
+  .reaction-reference__entry { padding: 9px; }
+}
 
 /* Shared battle outcome treatment, independent of the reward calculation. */
 .battle-result-panel {

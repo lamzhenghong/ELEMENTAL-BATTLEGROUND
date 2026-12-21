@@ -841,18 +841,25 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
       else AetheriaAudioEngine.resume();
       cleanup();
     };
+    const retryMusic = () => AetheriaAudioEngine.retryMusicPlayback();
+    const updateVisibility = () => AetheriaAudioEngine.updateVisibility(!document.hidden);
     const cleanup = () => {
       window.removeEventListener('click', unlock, true);
       window.removeEventListener('keydown', unlock, true);
     };
     window.addEventListener('click', unlock, true);
     window.addEventListener('keydown', unlock, true);
+    window.addEventListener('pointerup', retryMusic, true);
+    document.addEventListener('visibilitychange', updateVisibility);
+    updateVisibility();
     const updateConnection = () => AetheriaAudioEngine.updateConnection(navigator.onLine !== false);
     window.addEventListener('online', updateConnection);
     window.addEventListener('offline', updateConnection);
     return () => {
       cleanup();
       unsubscribe();
+      window.removeEventListener('pointerup', retryMusic, true);
+      document.removeEventListener('visibilitychange', updateVisibility);
       window.removeEventListener('online', updateConnection);
       window.removeEventListener('offline', updateConnection);
     };
@@ -3018,8 +3025,8 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
                     inventoryArtifacts={saveState.inventoryArtifacts || []}
                     characterEquippedArtifacts={saveState.characterEquippedArtifacts || {}}
                     characterPortraits={saveState.characterPortraits || {}}
-                    highScoreWave={saveState.stats.highScoreWave || 1}
-                    highScoreArtifactWave={saveState.stats.highScoreArtifactWave || 1}
+                    highScoreWave={saveState.stats.highScoreWave || 0}
+                    highScoreArtifactWave={saveState.stats.highScoreArtifactWave || 0}
                     onUpdateWaveRecord={(mode, wave, points) => {
                       triggerSaveUpdate(prev => {
                         const statsCopy = { ...prev.stats };
@@ -3781,21 +3788,21 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
         open={showPlayerStatsOverlay}
         activeUiTheme={activeUiTheme}
         stats={[
-          { label: 'Reactions Achieved', value: saveState.stats.reactionsTriggered || 0, color: 'text-sky-400' },
-          { label: 'Highest Story Unlocked', value: `Stage ${getCampaignResume(saveState.storyProgress?.completedStages).stageId}`, color: 'text-indigo-400 font-extrabold' },
-          { label: 'Summons Performed', value: saveState.stats.totalPulls || 0, color: 'text-amber-500 font-bold' },
-          { label: 'Characters Owned', value: `${(saveState.unlockedCharacterIds || []).length} / ${PLAYABLE_CHARACTERS.length}`, color: 'text-emerald-400' },
-          { label: 'Weapons Owned', value: (saveState.inventoryWeapons || []).length, color: 'text-pink-400' },
-          { label: 'Play Time', value: formatPlayTime(displayPlayTime), color: 'text-slate-200' },
-          { label: 'Adventure Level', value: `LV.${saveState.playerLevel || 1}`, color: 'text-indigo-400 font-black' },
-          { label: 'Total Mora Earned', value: `🪙 ${(saveState.stats.totalMoraEarned || 0).toLocaleString()}`, color: 'text-yellow-500 font-extrabold' },
-          { label: 'Total Gems Earned', value: `💎 ${(saveState.stats.totalGemsEarned || 0).toLocaleString()}`, color: 'text-cyan-400 font-bold' },
-          { label: 'Highest Arena Wave Reached', value: saveState.stats.highScoreWave || 1, color: 'text-amber-400 font-extrabold' },
-          { label: 'Best Arena Score', value: (saveState.stats.highScorePoints || 0).toLocaleString(), color: 'text-cyan-300' },
-          { label: 'Highest Grind Wave Reached', value: saveState.stats.highScoreArtifactWave || 1, color: 'text-amber-300' },
-          { label: 'Highest Room Cleared', value: `Room ${saveState.stats.highScoreRogueRoom || 0}`, color: 'text-purple-400' },
-          { label: 'Longest Login Streak', value: `${saveState.stats.longestLoginStreak || 1} Days`, color: 'text-emerald-400' },
-          { label: 'Current Login Streak', value: `${saveState.stats.currentLoginStreak || 1} Days`, color: 'text-emerald-500' }
+          { group: 'Adventure', label: 'Adventure Level', value: `LV.${saveState.playerLevel || 1}`, color: 'text-indigo-400 font-black' },
+          { group: 'Adventure', label: 'Play Time', value: formatPlayTime(displayPlayTime), color: 'text-slate-200' },
+          { group: 'Adventure', label: 'Highest Story Unlocked', value: `Stage ${getCampaignResume(saveState.storyProgress?.completedStages).stageId}`, color: 'text-indigo-400 font-extrabold' },
+          { group: 'Battle Records', label: 'Reactions Achieved', value: saveState.stats.reactionsTriggered || 0, color: 'text-sky-400' },
+          { group: 'Battle Records', label: 'Highest Arena Wave Reached', value: saveState.stats.highScoreWave || 'No record', color: 'text-amber-400 font-extrabold' },
+          { group: 'Battle Records', label: 'Best Arena Score', value: (saveState.stats.highScorePoints || 0).toLocaleString(), color: 'text-cyan-300' },
+          { group: 'Battle Records', label: 'Highest Grind Wave Reached', value: saveState.stats.highScoreArtifactWave || 'No record', color: 'text-amber-300' },
+          { group: 'Battle Records', label: 'Highest Room Cleared', value: saveState.stats.highScoreRogueRoom ? `Room ${saveState.stats.highScoreRogueRoom}` : 'No record', color: 'text-purple-400' },
+          { group: 'Collection', label: 'Summons Performed', value: saveState.stats.totalPulls || 0, color: 'text-amber-500 font-bold' },
+          { group: 'Collection', label: 'Characters Owned', value: `${(saveState.unlockedCharacterIds || []).length} / ${PLAYABLE_CHARACTERS.length}`, color: 'text-emerald-400' },
+          { group: 'Collection', label: 'Weapons Owned', value: (saveState.inventoryWeapons || []).length, color: 'text-pink-400' },
+          { group: 'Collection', label: 'Total Mora Earned', value: (saveState.stats.totalMoraEarned || 0).toLocaleString(), color: 'text-yellow-500 font-extrabold' },
+          { group: 'Collection', label: 'Total Gems Earned', value: (saveState.stats.totalGemsEarned || 0).toLocaleString(), color: 'text-cyan-400 font-bold' },
+          { group: 'Login', label: 'Longest Login Streak', value: `${saveState.stats.longestLoginStreak || 1} Days`, color: 'text-emerald-400' },
+          { group: 'Login', label: 'Current Login Streak', value: `${saveState.stats.currentLoginStreak || 1} Days`, color: 'text-emerald-500' }
         ]}
         onClose={() => setShowPlayerStatsOverlay(false)}
       />

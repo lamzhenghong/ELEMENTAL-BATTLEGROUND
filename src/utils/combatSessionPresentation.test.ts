@@ -7,6 +7,8 @@ import {
 } from './combatSessionPresentation';
 
 assert.equal(formatCombatDuration(0), '00:00');
+assert.equal(getCombatSessionPresentation({ mode: 'endless-arena', wave: 1, bestWave: 0 }).recordValue, 'NO RECORD');
+assert.equal(getCombatSessionPresentation({ mode: 'artifact-grind', wave: 1, bestWave: 0 }).recordValue, 'NO RECORD');
 assert.equal(formatCombatDuration(65), '01:05');
 assert.equal(getImprovedClearTime(undefined, 42), 42);
 assert.equal(getImprovedClearTime(42, 42), undefined);

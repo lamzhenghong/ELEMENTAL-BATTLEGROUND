@@ -86,7 +86,7 @@ export const getCombatSessionPresentation = (
         pauseLabel: progress,
         resultLabel: progress,
         recordLabel: 'HIGHEST WAVE',
-        recordValue: formatWave(context.bestWave),
+        recordValue: context.bestWave > 0 ? formatWave(context.bestWave) : 'NO RECORD',
       };
     }
     case 'artifact-grind': {
@@ -98,7 +98,7 @@ export const getCombatSessionPresentation = (
         pauseLabel: progress,
         resultLabel: progress,
         recordLabel: 'HIGHEST GRIND WAVE',
-        recordValue: formatWave(context.bestWave),
+        recordValue: context.bestWave > 0 ? formatWave(context.bestWave) : 'NO RECORD',
       };
     }
     case 'story-campaign': {

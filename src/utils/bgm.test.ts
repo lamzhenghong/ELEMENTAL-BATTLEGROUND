@@ -120,6 +120,32 @@ test('offline launch waits for connectivity and only restarts the requested trac
   assert.equal(audio.playCalls, 1, 'reconnection respects music off');
 });
 
+test('background tabs suspend music without losing track or user preference', () => {
+  const audio = new FakeAudio();
+  const music = new BgmPlayer({ audioFactory: () => audio, fadeInMs: 0, fadeOutMs: 0 });
+  music.setBaseTrack('home-hub');
+  music.start();
+  audio.currentTime = 24;
+  music.setVisible(false);
+  assert.equal(audio.paused, true);
+  music.setVolume(.5);
+  assert.equal(audio.volume, 0);
+  music.retryPlayback();
+  assert.equal(audio.playCalls, 1);
+  music.setVisible(true);
+  assert.equal(audio.currentTime, 24);
+  assert.equal(audio.playCalls, 2);
+  music.setVisible(false);
+  music.setBaseTrack('story-map');
+  music.setVisible(true);
+  assert.equal(music.getCurrentTrack(), 'story-map');
+  music.stop();
+  music.setVisible(false);
+  music.setVisible(true);
+  music.retryPlayback();
+  assert.equal(audio.paused, true);
+});
+
 test('volume and ducking cannot interrupt a pending scene change', t => {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'] });
   const audio = new FakeAudio();

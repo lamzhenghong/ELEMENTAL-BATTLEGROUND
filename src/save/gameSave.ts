@@ -82,7 +82,7 @@ export const INITIAL_SAVE_STATE: SaveState = {
     perfectDodges: 0,
     successfulParries: 0,
     reactionsTriggered: 0,
-    highScoreWave: 1,
+    highScoreWave: 0,
     highScorePoints: 0,
     playTime: 0,
     totalMoraEarned: 30000,

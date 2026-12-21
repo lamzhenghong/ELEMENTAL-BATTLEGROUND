@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useGameOverlay } from './ui/useGameOverlay';
 import { RotateCcw, Save, X } from 'lucide-react';
 import {
   DEFAULT_MOBILE_CONTROL_LAYOUT,
@@ -41,6 +43,7 @@ export default function MobileControlEditor({
   onCancel,
   onSave,
 }: MobileControlEditorProps) {
+  useGameOverlay(open);
   const [metrics, setMetrics] = useState<MobileControlMetrics>(() => ({
     width: Math.max(1, window.innerWidth),
     height: Math.max(1, window.innerHeight),
@@ -89,8 +92,8 @@ export default function MobileControlEditor({
     }, metrics));
   };
 
-  return (
-    <div className="fixed inset-0 z-[20000] select-none overflow-hidden bg-[#040711]/95 text-white touch-none">
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label="Mobile control layout" className="fixed inset-0 z-[20000] select-none overflow-hidden bg-[#040711]/95 text-white touch-none">
       <div
         className="pointer-events-none absolute border border-dashed border-cyan-300/30"
         style={{
@@ -180,6 +183,6 @@ export default function MobileControlEditor({
           Controls overlap too much. Separate them to save.
         </div>
       )}
-    </div>
+    </div>, document.body
   );
 }

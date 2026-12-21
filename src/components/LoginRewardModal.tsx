@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { useGameOverlay } from './ui/useGameOverlay';
 import { X, Check, Lock, Gift, Sparkles, Star, Shield, Coins, Timer } from 'lucide-react';
 import { motion } from 'motion/react';
 import { AetheriaAudioEngine } from '../utils/audio';
@@ -21,8 +23,10 @@ export default function LoginRewardModal({
   onClaimDay 
 }: LoginRewardModalProps) {
   const [timeLeft, setTimeLeft] = useState<string>('');
+  useGameOverlay(isOpen);
 
   useEffect(() => {
+    if (!isOpen) return;
     if (claimedDays.length >= 7) {
       setTimeLeft('All rewards claimed!');
       return;
@@ -44,7 +48,7 @@ export default function LoginRewardModal({
     updateTimer();
     const interval = setInterval(updateTimer, 1000);
     return () => clearInterval(interval);
-  }, [nextRewardUnlockTime, claimedDays.length]);
+  }, [isOpen, nextRewardUnlockTime, claimedDays.length]);
 
   if (!isOpen) return null;
 
@@ -93,7 +97,7 @@ export default function LoginRewardModal({
       day: 6,
       title: '5,000 Gems',
       desc: 'Wishes for gacha summons.',
-      icon: <Sparkles className="w-6 h-6 text-pink-400 animate-pulse" />,
+      icon: <Sparkles className="w-6 h-6 text-pink-400" />,
       tag: 'GEMS',
       colorClass: 'from-pink-900/40 to-slate-900/60 border-pink-500/30'
     },
@@ -101,7 +105,7 @@ export default function LoginRewardModal({
       day: 7,
       title: '5-Star Deity',
       desc: 'Guaranteed 5-Star Deity.',
-      icon: <Star className="w-7 h-7 text-amber-400 fill-amber-400 animate-bounce" />,
+      icon: <Star className="w-7 h-7 text-amber-400 fill-amber-400" />,
       tag: 'LEGEND',
       colorClass: 'from-amber-500/20 via-slate-900/70 to-yellow-950/30 border-amber-400/40 shadow-[0_0_15px_rgba(251,191,36,0.15)]'
     }
@@ -116,7 +120,7 @@ export default function LoginRewardModal({
     onClaimDay(day);
   };
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
       <motion.div 
         initial={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -158,6 +162,8 @@ export default function LoginRewardModal({
                 <div 
                   key={day}
                   data-reward-source={`login-${day}`}
+                  data-login-state={isClaimed ? 'claimed' : isClaimable ? 'ready' : 'locked'}
+                  data-login-day={day}
                   className={`p-4.5 rounded-xl border flex flex-col justify-between relative min-h-[220px] transition-all group ${reward.colorClass} ${
                     isClaimable 
                       ? 'ring-2 ring-amber-400 border-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.2)] bg-slate-900/60 scale-[1.02] -translate-y-1' 
@@ -177,7 +183,7 @@ export default function LoginRewardModal({
 
                   {/* Icon & Details */}
                   <div className="my-4 flex flex-col items-center text-center space-y-2.5 select-none">
-                    <div className="p-3 bg-black/40 border border-white/5 rounded-xl group-hover:border-white/10 transition-colors">
+                    <div className="login-reward-seal">
                       {reward.icon}
                     </div>
                     <div>
@@ -219,6 +225,6 @@ export default function LoginRewardModal({
           <p className="login-note">Claim each day in order. Day 7 awards a standard 5-star hero. Reopen this log from Settings.</p>
         </div>
       </motion.div>
-    </div>
+    </div>, document.body
   );
 }

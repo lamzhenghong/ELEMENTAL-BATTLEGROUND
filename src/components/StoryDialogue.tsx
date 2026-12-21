@@ -1,10 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { ElementType } from '../types';
-import { ChevronRight, ChevronsRight } from 'lucide-react';
-import { motion } from 'motion/react';
+import { ChevronRight, ChevronsRight, UserRound } from 'lucide-react';
+import { useReducedMotion } from 'motion/react';
+import { PLAYABLE_CHARACTERS } from '../data/characters';
+import HeroPortrait from './ui/HeroPortrait';
+import ElementSigil from './ElementSigil';
 
 export interface StoryDialogueLine {
   speaker: string;
+  isPlayer?: boolean;
   text: string;
   element?: ElementType;
   portraitSide?: 'left' | 'right';
@@ -19,14 +23,15 @@ interface StoryDialogueProps {
 }
 
 export default function StoryDialogue({ line, onNext, onSkip }: StoryDialogueProps) {
+  const reducedMotion = useReducedMotion();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isTyping, setIsTyping] = useState(true);
 
   // Typewriter effect
   useEffect(() => {
-    setCurrentIndex(0);
-    setIsTyping(true);
-  }, [line.text]);
+    setCurrentIndex(reducedMotion ? line.text.length : 0);
+    setIsTyping(!reducedMotion);
+  }, [line.text, reducedMotion]);
 
   useEffect(() => {
     if (currentIndex >= line.text.length) {
@@ -68,11 +73,17 @@ export default function StoryDialogue({ line, onNext, onSkip }: StoryDialoguePro
   };
 
   const elemStyles = getElementStyles(line.element);
+  const speakerHero = line.isPlayer ? undefined : PLAYABLE_CHARACTERS.find(hero =>
+    hero.name.toLowerCase() === line.speaker.toLowerCase() ||
+    hero.name.split(' ')[0].toLowerCase() === line.speaker.toLowerCase());
+  const portrait = <span className={`story-dialogue__portrait ${elemStyles.text} ${elemStyles.border}`} aria-hidden="true">
+    {speakerHero ? <HeroPortrait hero={speakerHero} /> : line.element ? <ElementSigil element={line.element} /> : <UserRound />}
+  </span>;
 
   return (
-    <div className="absolute inset-x-0 bottom-0 p-4 md:p-6 z-40 bg-gradient-to-t from-slate-950 via-slate-950/80 to-transparent pointer-events-auto flex flex-col items-center">
+    <div className="story-dialogue absolute inset-x-0 bottom-0 z-40 pointer-events-auto flex flex-col items-center">
       {/* Dialogue Area Container */}
-      <div className="max-w-3xl w-full flex flex-col gap-3 relative">
+      <div className="story-dialogue__layout">
         
         {/* Skip Cutscene Button */}
         <button
@@ -80,22 +91,17 @@ export default function StoryDialogue({ line, onNext, onSkip }: StoryDialoguePro
             e.stopPropagation();
             onSkip();
           }}
-          className="self-end px-3 py-1 bg-black/55 hover:bg-slate-900 border border-white/10 hover:border-amber-400/40 text-slate-400 hover:text-white text-[9px] font-black uppercase tracking-widest rounded-lg flex items-center gap-1 transition-all duration-100 cursor-pointer"
+          className="story-dialogue__skip self-end flex items-center gap-1 cursor-pointer"
         >
           <span>Skip Dialogue</span>
-          <ChevronsRight className="w-3 h-3 text-amber-400 animate-pulse" />
+          <ChevronsRight className="w-4 h-4 text-amber-400" />
         </button>
 
         {/* dialogue box frame */}
-        <div 
-          onClick={handleBoxClick}
-          className={`glass-hud w-full p-4 md:p-5 rounded-2xl border ${elemStyles.border} ${elemStyles.glow} hover:bg-slate-900/60 active:scale-[0.99] cursor-pointer transition-all duration-200 flex gap-4 items-start select-none min-h-[110px] md:min-h-[130px]`}
-        >
+        <div className={`story-dialogue__panel ${elemStyles.border}`} onClick={handleBoxClick}>
           {/* Left Speaker Portrait */}
           {line.portraitSide !== 'right' && (
-            <div className={`w-12 h-12 md:w-16 md:h-16 shrink-0 rounded-2xl flex items-center justify-center text-slate-950 text-xl md:text-3xl font-black shadow-md border ${elemStyles.border} ${elemStyles.bg}`}>
-              {line.speaker.charAt(0)}
-            </div>
+            portrait
           )}
 
           {/* Dialogue Text Content */}
@@ -105,25 +111,23 @@ export default function StoryDialogue({ line, onNext, onSkip }: StoryDialoguePro
               {line.speaker}
             </span>
             {/* Dialogue text box */}
-            <p className="text-[11px] md:text-sm text-slate-200 leading-relaxed font-sans font-medium whitespace-pre-line break-words">
+            <p className="story-dialogue__text" aria-hidden="true">
               {displayedText}
               {isTyping && <span className="inline-block w-1.5 h-3 bg-amber-400 ml-0.5 animate-pulse" />}
             </p>
+            <p className="sr-only">{line.text}</p>
           </div>
 
           {/* Right Speaker Portrait */}
           {line.portraitSide === 'right' && (
-            <div className={`w-12 h-12 md:w-16 md:h-16 shrink-0 rounded-2xl flex items-center justify-center text-slate-950 text-xl md:text-3xl font-black shadow-md border ${elemStyles.border} ${elemStyles.bg}`}>
-              {line.speaker.charAt(0)}
-            </div>
+            portrait
           )}
 
           {/* Indicator that text is done */}
-          {!isTyping && (
-            <div className="self-end shrink-0 text-amber-400 animate-bounce">
-              <ChevronRight className="w-4 h-4 md:w-5 md:h-5" />
-            </div>
-          )}
+          <button type="button" className="story-dialogue__advance" onClick={event => { event.stopPropagation(); handleBoxClick(); }}
+            aria-label={isTyping ? 'Complete dialogue text' : 'Next dialogue'}>
+            <ChevronRight size={22} aria-hidden="true" />
+          </button>
         </div>
       </div>
     </div>

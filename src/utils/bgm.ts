@@ -118,6 +118,7 @@ export class BgmPlayer {
   private bossFightActive = false;
   private enabled = false;
   private online = typeof navigator === 'undefined' || navigator.onLine !== false;
+  private visible = true;
   private muted = false;
   private volumeScale = 1;
   private duckScale = 1;
@@ -189,7 +190,7 @@ export class BgmPlayer {
 
   private transitionTo(targetTrack: BgmTrackId | null) {
     const token = ++this.transitionToken;
-    if (!this.enabled || !this.online) {
+    if (!this.enabled || !this.online || !this.visible) {
       this.clearFade();
       if (this.audio) {
         this.audio.volume = 0;
@@ -235,6 +236,19 @@ export class BgmPlayer {
     this.transitionTo(resolveBgmTrack(this.baseTrack, this.bossFightActive));
   }
 
+  public setVisible(visible: boolean) {
+    if (this.visible === visible) return;
+    this.visible = visible;
+    this.transitionTo(resolveBgmTrack(this.baseTrack, this.bossFightActive));
+  }
+
+  public retryPlayback() {
+    if (this.visible && this.online && this.enabled && this.audio?.paused &&
+        this.currentTrack && this.currentTrack === resolveBgmTrack(this.baseTrack, this.bossFightActive)) {
+      this.playCurrent();
+    }
+  }
+
   public setBossFightActive(active: boolean) {
     if (this.bossFightActive === active) return;
     this.bossFightActive = active;
@@ -249,6 +263,7 @@ export class BgmPlayer {
   public stop() {
     this.enabled = false;
     const token = ++this.transitionToken;
+    if (!this.audio) return;
     this.fadeTo(0, this.fadeOutMs, () => {
       if (token === this.transitionToken) this.ensureAudio().pause();
     });
@@ -261,7 +276,7 @@ export class BgmPlayer {
 
   private applyVolume(durationMs: number) {
     // Avoid cancelling the fade-out callback that actually changes tracks.
-    if (this.enabled && this.currentTrack && this.currentTrack === resolveBgmTrack(this.baseTrack, this.bossFightActive)) {
+    if (this.enabled && this.online && this.visible && this.currentTrack && this.currentTrack === resolveBgmTrack(this.baseTrack, this.bossFightActive)) {
       this.fadeTo(this.getTargetVolume(), durationMs);
     }
   }

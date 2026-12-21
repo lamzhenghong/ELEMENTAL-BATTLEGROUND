@@ -39,6 +39,7 @@ export interface StoryStageSpec {
 
 export interface StoryDialogueLine {
   speaker: string;
+  isPlayer?: boolean;
   text: string;
   element?: ElementType;
   portraitSide?: 'left' | 'right';

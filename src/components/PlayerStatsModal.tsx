@@ -1,11 +1,14 @@
 import type { ReactNode } from 'react';
-import { BarChart2 } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { useGameOverlay } from './ui/useGameOverlay';
+import { BarChart2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AetheriaAudioEngine } from '../utils/audio';
 import type { UiThemeDefinition } from '../utils/uiThemes';
 
 export interface PlayerStatItem {
   label: string;
+  group?: string;
   value: ReactNode;
   color: string;
 }
@@ -23,7 +26,8 @@ export default function PlayerStatsModal({
   stats,
   onClose
 }: PlayerStatsModalProps) {
-  return (
+  useGameOverlay(open);
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -49,15 +53,18 @@ export default function PlayerStatsModal({
               </h3>
               <button
                 onClick={onClose}
-                className="p-1 px-2 text-slate-400 hover:text-white bg-white/5 rounded hover:bg-white/10 transition-colors text-xs font-black cursor-pointer"
+                aria-label="Close player records"
+                className="grid place-items-center size-11 text-slate-400 hover:text-white bg-white/5 rounded hover:bg-white/10 transition-colors cursor-pointer"
               >
-                CLOSE
+                <X size={18} />
               </button>
             </div>
 
             <div className="overflow-y-auto flex-1 px-6 py-5 space-y-4 font-mono text-xs text-slate-300">
+              {[...new Set(stats.map(stat => stat.group ?? 'Records'))].map(group => <section key={group} className="records-group">
+              <h4>{group}</h4>
               <div className="grid grid-cols-2 gap-3">
-                {stats.map((stat) => (
+                {stats.filter(stat => (stat.group ?? 'Records') === group).map((stat) => (
                   <div
                     key={stat.label}
                     className="bg-slate-950/60 p-3 rounded-lg border border-white/5 flex flex-col justify-between gap-1 shadow-inner"
@@ -71,6 +78,7 @@ export default function PlayerStatsModal({
                   </div>
                 ))}
               </div>
+              </section>)}
             </div>
 
             <div className="px-6 py-4 border-t border-white/10 flex justify-end shrink-0 bg-slate-950/40 rounded-b-2xl">
@@ -87,6 +95,6 @@ export default function PlayerStatsModal({
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>, document.body
   );
 }

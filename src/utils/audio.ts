@@ -29,6 +29,7 @@ class AudioEngine {
   private lastMenuClickAt = -Infinity;
   private isMuted: boolean = false;
   private isMusicPlaying: boolean = false;
+  private foreground = true;
   private readonly audioListeners = new Set<() => void>();
   public subscribe = (listener: () => void) => {
     this.audioListeners.add(listener);
@@ -77,6 +78,7 @@ class AudioEngine {
   }
 
   public resume() {
+    if (!this.foreground) return;
     this.init();
     if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => { /* Retry on the next interaction. */ });
@@ -142,7 +144,7 @@ class AudioEngine {
 
   public playSpecialUltimateTheme() {
     this.resume();
-    if (!this.isMusicPlaying || this.bgmVolScale === 0 || navigator.onLine === false) return;
+    if (!this.foreground || !this.isMusicPlaying || this.bgmVolScale === 0 || navigator.onLine === false) return;
     this.pauseCombatTheme();
     AetheriaSpecialUltimateBgmPlayer.play();
   }
@@ -152,7 +154,7 @@ class AudioEngine {
   }
 
   public resumeSpecialUltimateTheme() {
-    if (this.isMusicPlaying && navigator.onLine !== false) AetheriaSpecialUltimateBgmPlayer.resume();
+    if (this.foreground && this.isMusicPlaying && navigator.onLine !== false) AetheriaSpecialUltimateBgmPlayer.resume();
   }
 
   public stopSpecialUltimateTheme(resumeCombat: boolean = true) {
@@ -170,6 +172,21 @@ class AudioEngine {
     if (!online) this.stopSpecialUltimateTheme(false);
   }
 
+  public updateVisibility(visible: boolean) {
+    this.foreground = visible;
+    AetheriaBgmPlayer.setVisible(visible);
+    if (!visible) {
+      this.pauseSpecialUltimateTheme();
+      if (this.ctx?.state === 'running') void this.ctx.suspend().catch(() => {});
+    } else if (this.ctx?.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
+  }
+
+  public retryMusicPlayback() {
+    if (this.isMusicPlaying) AetheriaBgmPlayer.retryPlayback();
+  }
+
   public setBgmContext(track: BgmTrackId | null) {
     AetheriaBgmPlayer.setBaseTrack(track);
   }
@@ -182,7 +199,7 @@ class AudioEngine {
 
   public playSummonSwoop(maxRarity: number) {
     this.resume();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.foreground || !this.ctx || this.isMuted) return;
 
     const duration = maxRarity >= 5 ? 2.5 : maxRarity === 4 ? 1.8 : 1.2;
     const osc = this.ctx.createOscillator();
@@ -211,7 +228,7 @@ class AudioEngine {
 
   public playSummonExplosion(maxRarity: number) {
     this.resume();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.foreground || !this.ctx || this.isMuted) return;
 
     const duration = maxRarity >= 5 ? 2.0 : maxRarity === 4 ? 1.4 : 0.8;
     const osc1 = this.ctx.createOscillator();
@@ -264,7 +281,7 @@ class AudioEngine {
     if (!shouldPlayMenuClick(now, this.lastMenuClickAt)) return;
     this.lastMenuClickAt = now;
     this.resume();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.foreground || !this.ctx || this.isMuted) return;
 
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -284,7 +301,7 @@ class AudioEngine {
 
   public playSlash() {
     this.resume();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.foreground || !this.ctx || this.isMuted) return;
 
     // Synthesize friction noise slash via rapid sawtooth swept frequency
     const osc = this.ctx.createOscillator();
@@ -305,7 +322,7 @@ class AudioEngine {
 
   public playHit() {
     this.resume();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.foreground || !this.ctx || this.isMuted) return;
 
     // Heavy crash impact
     const osc = this.ctx.createOscillator();
@@ -335,7 +352,7 @@ class AudioEngine {
 
   public playCombatImpact(tier: ImpactSoundTier, element: string, isCritical: boolean = false) {
     this.resume();
-    if (!this.ctx || !this.impactCompressor || !this.impactNoiseBuffer || this.isMuted) return;
+    if (!this.foreground || !this.ctx || !this.impactCompressor || !this.impactNoiseBuffer || this.isMuted) return;
 
     const priority: Record<ImpactSoundTier, number> = {
       light: 0,
@@ -413,7 +430,7 @@ class AudioEngine {
 
   public playDodge() {
     this.resume();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.foreground || !this.ctx || this.isMuted) return;
 
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -433,7 +450,7 @@ class AudioEngine {
 
   public playParry() {
     this.resume();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.foreground || !this.ctx || this.isMuted) return;
 
     // Metal shield clang: high triangle wave with fast decay
     const osc1 = this.ctx.createOscillator();
@@ -460,7 +477,7 @@ class AudioEngine {
 
   public playSkill() {
     this.resume();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.foreground || !this.ctx || this.isMuted) return;
 
     // Beautiful resonance sweep
     const osc = this.ctx.createOscillator();
@@ -481,7 +498,7 @@ class AudioEngine {
 
   public playUltimate() {
     this.resume();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.foreground || !this.ctx || this.isMuted) return;
 
     // Celestial roar boom
     const oscMajor = this.ctx.createOscillator();
@@ -511,7 +528,7 @@ class AudioEngine {
 
   public playSpecialUltimate() {
     this.playUltimate();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.foreground || !this.ctx || this.isMuted) return;
 
     const playTone = (freq: number, delay: number) => {
       const osc = this.ctx!.createOscillator();
@@ -538,7 +555,7 @@ class AudioEngine {
 
   public playFinalHit(element: string = 'neutral') {
     this.resume();
-    if (!this.ctx || this.isMuted || !this.sfxGain) return;
+    if (!this.foreground || !this.ctx || this.isMuted || !this.sfxGain) return;
 
     const frequencies: Record<string, number> = {
       Pyro: 165,
@@ -573,7 +590,7 @@ class AudioEngine {
 
   public playArtifactResonance(tier: 2 | 4) {
     this.resume();
-    if (!this.ctx || this.isMuted || !this.sfxGain) return;
+    if (!this.foreground || !this.ctx || this.isMuted || !this.sfxGain) return;
 
     const now = this.ctx.currentTime;
     const notes = tier === 4 ? [392, 523.25, 659.25] : [392, 523.25];
@@ -595,7 +612,7 @@ class AudioEngine {
 
   public playWaveClear() {
     this.resume();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.foreground || !this.ctx || this.isMuted) return;
 
     // Positive major triad arpeggio
     const playNote = (freq: number, delay: number, dur: number) => {
@@ -625,7 +642,7 @@ class AudioEngine {
 
   public playLevelUp() {
     this.resume();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.foreground || !this.ctx || this.isMuted) return;
 
     // Upward pentatonic scale: C5, D5, E5, G5, A5, C6, E6
     const playNote = (freq: number, delay: number, dur: number) => {
@@ -655,7 +672,7 @@ class AudioEngine {
 
   public playGameOver() {
     this.resume();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.foreground || !this.ctx || this.isMuted) return;
 
     // Unfortunate sad minor sound
     const playNote = (freq: number, delay: number, dur: number) => {

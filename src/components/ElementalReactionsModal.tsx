@@ -1,4 +1,6 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
+import { useGameOverlay } from './ui/useGameOverlay';
 import { X, Sparkles } from 'lucide-react';
 import { ElementType } from '../types';
 import { ELEMENTAL_REACTIONS } from '../data/elementalReactions';
@@ -11,22 +13,19 @@ interface ElementalReactionsModalProps {
 }
 
 export default function ElementalReactionsModal({ isOpen, onClose }: ElementalReactionsModalProps) {
+  useGameOverlay(isOpen);
   if (!isOpen) return null;
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
       <div 
-        className="relative w-full max-w-4xl bg-gradient-to-b from-[#111625] to-[#070911] border border-white/10 rounded-2xl p-6 md:p-8 shadow-[0_20px_50px_rgba(99,102,241,0.25)] flex flex-col max-h-[85vh] overflow-hidden"
+        className="adventure-dialog reaction-reference relative w-full max-w-4xl border border-white/10 p-4 md:p-6 flex flex-col max-h-[calc(100dvh-24px)] overflow-hidden"
         id="reactions_cheat_sheet_modal_body" role="dialog" aria-modal="true" aria-label="Elemental Reactions"
       >
-        {/* Glow decoration */}
-        <div className="absolute -top-24 -left-24 w-48 h-48 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -right-24 w-48 h-48 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
-
         {/* Modal Header */}
         <div className="flex justify-between items-center pb-5 border-b border-white/10 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-indigo-500/10 border border-indigo-500/30 rounded-xl text-indigo-400 animate-pulse">
+            <div className="p-2 bg-white/5 border border-cyan-500/30 rounded text-cyan-300">
               <Sparkles className="w-5 h-5 md:w-6 md:h-6" />
             </div>
             <div>
@@ -55,12 +54,13 @@ export default function ElementalReactionsModal({ isOpen, onClose }: ElementalRe
             {ELEMENTAL_REACTIONS.map((rx) => (
               <div 
                 key={rx.id}
-                className={`p-5 rounded-xl bg-gradient-to-br ${rx.colorClass} border ${rx.badgeBorder} shadow-lg space-y-3 flex flex-col justify-between`}
+                className="reaction-reference__entry space-y-3 flex flex-col justify-between"
+                style={{ '--reaction-ink': ELEMENT_VISUALS[rx.elements[0]].color, '--reaction-second': ELEMENT_VISUALS[rx.elements[1]].color } as React.CSSProperties}
               >
                 <div>
                   <div className="flex justify-between items-start gap-2 border-b border-white/5 pb-2">
                     <div>
-                      <h4 className="text-base font-black uppercase tracking-wider font-display">
+                      <h4 className="text-base font-black uppercase font-display">
                         {rx.name}
                       </h4>
                       <p className="text-[11px] font-mono uppercase text-slate-400 mt-0.5">
@@ -90,7 +90,7 @@ export default function ElementalReactionsModal({ isOpen, onClose }: ElementalRe
 
                 {/* Multiplier Badge Info */}
                 <div className="pt-2 flex justify-between items-center text-xs">
-                  <span className="text-xs text-slate-500 font-mono font-bold uppercase">Multiplication Factor:</span>
+                  <span className="text-xs text-slate-300 font-mono font-bold uppercase">Damage factor:</span>
                   <span className="font-mono text-xs font-black bg-black/50 border border-white/10 rounded px-2.5 py-1 text-slate-100 uppercase tracking-tight">
                     {rx.multiplier}
                   </span>
@@ -105,8 +105,7 @@ export default function ElementalReactionsModal({ isOpen, onClose }: ElementalRe
               ★ Combat Synergy Primer
             </h5>
             <p className="text-xs text-slate-400 leading-relaxed font-sans">
-              To trigger reactions, apply initial elemental states using one character's elemental skill / ultimate, then quickly swap characters with Roster keys <b className="text-[#a855f7] bg-white/5 px-1 py-0.5 rounded text-[10px] font-mono">1, 2, 3, 4</b> and hit the affected slime with a different element type!
-              Colliding elements results in instantaneous micro-detonations, massive flat bonus integers, freeze controls, or shock arrays.
+              Apply an element with a skill or Burst, then switch heroes using the party portraits or number keys 1-4. Hit the affected enemy with a compatible element to trigger a reaction.
             </p>
           </div>
 
@@ -123,6 +122,6 @@ export default function ElementalReactionsModal({ isOpen, onClose }: ElementalRe
         </div>
 
       </div>
-    </div>
+    </div>, document.body
   );
 }

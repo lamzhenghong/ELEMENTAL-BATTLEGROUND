@@ -32,6 +32,8 @@ const personalizedScene = personalizeCampaignScene(sourceScene, 'sadin');
 assert.notEqual(personalizedScene, sourceScene);
 assert.notEqual(personalizedScene.slides, sourceScene.slides);
 assert.equal(personalizedScene.slides[0].speaker, 'sadin');
+assert.equal(personalizedScene.slides[0].isPlayer, true);
+assert.equal(personalizedScene.slides[1].isPlayer, undefined);
 assert.equal(personalizedScene.slides[0].text, 'I am sadin.');
 assert.equal(personalizedScene.slides[1].text, 'Ready, sadin?');
 assert.equal(sourceScene.slides[0].speaker, 'Eldric Thorne');

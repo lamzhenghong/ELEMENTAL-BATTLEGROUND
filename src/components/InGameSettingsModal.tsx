@@ -1,4 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
+import { createPortal } from 'react-dom';
+import { useGameOverlay } from './ui/useGameOverlay';
 import {
   BarChart2,
   CheckCircle2,
@@ -99,7 +101,8 @@ export default function InGameSettingsModal({
   onReturnToMenu,
   onOpenMobileControlEditor,
 }: InGameSettingsModalProps) {
-  return (
+  useGameOverlay(open);
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -490,6 +493,6 @@ export default function InGameSettingsModal({
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>, document.body
   );
 }

@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useGameOverlay } from './ui/useGameOverlay';
 import StoryDialogue from './StoryDialogue';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import type { StoryChoiceDefinition, StoryScene } from '../data/story';
 import StoryChoicePrompt from './StoryChoicePrompt';
 import { getStoryArtwork } from '../data/story/artwork';
@@ -22,16 +22,21 @@ export default function StoryCutscene({ scene, choice, onChoice, onComplete, bac
   const [isFlashing, setIsFlashing] = useState(false);
   const [isChoosing, setIsChoosing] = useState(false);
   const [failedArtworkId, setFailedArtworkId] = useState<StoryBackgroundId | null>(null);
+  const reducedMotion = useReducedMotion();
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   const slides = scene.slides;
   const currentLine = slides[currentIndex];
   const artwork = scene.backgroundId ? getStoryArtwork(scene.backgroundId) : undefined;
   const hasArtwork = Boolean(artwork && failedArtworkId !== scene.backgroundId);
   useGameOverlay(Boolean(currentLine));
+  useEffect(() => { dialogRef.current?.focus({ preventScroll: true }); }, [isChoosing]);
 
   // Handle slide effects (shake, flash)
   useEffect(() => {
-    if (!currentLine) return;
+    setIsShaking(false);
+    setIsFlashing(false);
+    if (!currentLine || reducedMotion) return;
 
     if (currentLine.effect === 'shake') {
       setIsShaking(true);
@@ -44,7 +49,7 @@ export default function StoryCutscene({ scene, choice, onChoice, onComplete, bac
       const timer = setTimeout(() => setIsFlashing(false), 300);
       return () => clearTimeout(timer);
     }
-  }, [currentIndex, currentLine]);
+  }, [currentIndex, currentLine, reducedMotion]);
 
   if (!currentLine) {
     onComplete();
@@ -80,7 +85,17 @@ export default function StoryCutscene({ scene, choice, onChoice, onComplete, bac
   const defaultBg = backgroundGradient || "from-indigo-950 via-slate-900 to-black";
 
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="Story dialogue" className="fixed inset-0 z-[95] isolate flex max-h-[100dvh] items-center justify-center overflow-hidden bg-slate-950 select-none">
+    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Story dialogue" className="story-cinematic fixed inset-0 z-[95] isolate flex max-h-[100dvh] items-center justify-center overflow-hidden bg-slate-950 select-none"
+      onKeyDown={event => {
+        if (event.key !== 'Tab') return;
+        const buttons = Array.from(dialogRef.current?.querySelectorAll('button:not([disabled])') ?? []) as HTMLButtonElement[];
+        if (!buttons.length) return;
+        const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        if (index < 0 || (!event.shiftKey && index === buttons.length - 1) || (event.shiftKey && index === 0)) {
+          event.preventDefault();
+          buttons[event.shiftKey ? buttons.length - 1 : 0].focus();
+        }
+      }}>
       {/* Gradient remains mounted as a fast fallback while artwork loads. */}
       <div className={`absolute inset-0 bg-gradient-to-tr ${defaultBg}`}>
         {!hasArtwork && (
@@ -100,7 +115,7 @@ export default function StoryCutscene({ scene, choice, onChoice, onComplete, bac
             loading="eager"
             decoding="async"
             onError={() => setFailedArtworkId(scene.backgroundId ?? null)}
-            className="story-cutscene-artwork absolute inset-0 h-full w-full object-cover"
+            className={`story-cutscene-artwork absolute inset-0 h-full w-full object-cover ${isShaking ? 'animate-shake' : ''}`}
             style={{
               '--story-mobile-position': artwork.mobilePosition,
               '--story-desktop-position': artwork.desktopPosition,
@@ -121,35 +136,14 @@ export default function StoryCutscene({ scene, choice, onChoice, onComplete, bac
             animate={{ opacity: 0 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.3 }}
-            className="absolute inset-0 bg-white z-45 pointer-events-none"
+            className="absolute inset-0 bg-amber-100/30 z-45 pointer-events-none"
           />
         )}
       </AnimatePresence>
 
-      {/* Narrative Portrayal Visual Scene */}
-      <div className={`relative flex h-full w-full max-w-4xl flex-col items-center justify-center px-4 pb-36 sm:px-6 sm:pb-40 md:pb-48 landscape:pb-28 ${isShaking ? 'animate-shake' : ''}`}>
-        
-        {/* Animated Speaker Avatar representation in center of screen */}
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={currentIndex}
-            initial={{ opacity: 0, scale: 0.95, y: 15 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: -15 }}
-            transition={{ duration: 0.3 }}
-            className="flex flex-col items-center gap-2 md:gap-4 text-center mt-2 md:mt-12"
-          >
-            {/* Visual circle indicating speaker */}
-            <div className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-slate-900 bg-gradient-to-tr from-amber-400 to-indigo-500 text-3xl font-black text-slate-950 shadow-2xl sm:h-28 sm:w-28 sm:text-4xl md:h-40 md:w-40 md:text-6xl landscape:h-20 landscape:w-20 landscape:text-3xl">
-              {currentLine.speaker.charAt(0)}
-            </div>
-            
-            {/* Subdued name indicator */}
-            <div className="bg-black/55 border border-white/5 px-4 py-1.5 rounded-full text-slate-300 font-mono text-[9px] md:text-xs uppercase tracking-widest">
-              💬 {currentLine.speaker} speaking...
-            </div>
-          </motion.div>
-        </AnimatePresence>
+      <div className="story-cinematic__progress" aria-label={`Dialogue ${currentIndex + 1} of ${slides.length}`}>
+        <span>{String(currentIndex + 1).padStart(2, '0')} / {String(slides.length).padStart(2, '0')}</span>
+        <div><i style={{ width: `${(currentIndex + 1) / slides.length * 100}%` }} /></div>
       </div>
 
       {/* Dialogue Bottom Box overlay */}
