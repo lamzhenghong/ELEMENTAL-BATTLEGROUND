@@ -2,6 +2,7 @@
 import { PrecacheController, PrecacheRoute, type PrecacheEntry } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { GAME_BUILD, GAME_RELEASE } from './config/gameVersion';
+import { verifyLaunchPage } from './utils/verifyLaunchPage';
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: PrecacheEntry[] };
 
@@ -17,10 +18,7 @@ self.addEventListener('install', event => {
     const legacy = self.registration.active && !await cache.match(pinsKey)
       && !await cache.match('licenses/inter.txt', { ignoreSearch: true });
     await game.install(event);
-    const shell = await game.matchPrecache('index.html');
-    if (!shell?.ok || !(await shell.text()).includes('name="game-build" content="' + GAME_BUILD + '"')) {
-      throw new Error('Incomplete game release');
-    }
+    await verifyLaunchPage(cache, game.getCacheKeyForURL('index.html'), GAME_BUILD);
     if (!legacy) await self.skipWaiting();
   })());
 });
