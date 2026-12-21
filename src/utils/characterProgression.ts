@@ -15,13 +15,13 @@ export const tryLevelUpCharacter = (state: SaveState, characterId: string): Save
 
   const cost = getCharacterLevelUpCost(currentLevel);
   const material = state.inventoryItems.find(item => item.type === cost.materialType);
-  if (state.mora < cost.mora || (material?.count ?? 0) < cost.materials) return state;
+  if (!material || state.mora < cost.mora || material.count < cost.materials) return state;
 
   return {
     ...state,
     mora: state.mora - cost.mora,
     characterLevels: { ...state.characterLevels, [characterId]: currentLevel + 1 },
-    inventoryItems: state.inventoryItems.map(item => item.type === cost.materialType
+    inventoryItems: state.inventoryItems.map(item => item.id === material.id
       ? { ...item, count: item.count - cost.materials }
       : item),
   };

@@ -32,7 +32,7 @@ function handlers(path: string, names: string[]) {
 
 const app = handlers('./App.tsx', [
   'handleModifyCurrencies', 'handleUnlockCharacter', 'handleLogPulls', 'handleClaimLoginReward', 'commitQuestRewards',
-  'handleEquipWeapon', 'handleFuseArtifacts',
+  'handleEquipWeapon', 'handleFuseArtifacts', 'handleDeleteArtifact',
 ]);
 const shop = handlers('./components/GemsShop.tsx', ['handlePurchase']);
 const noop = () => {};
@@ -73,6 +73,15 @@ test('summoning another archer preserves the upgraded bow; manual equip and load
   assert.deepEqual(moved.characterEquippedWeapon, { stella: bow.id });
   assert.deepEqual(moved.savedTeamBuilds, [build]);
   assert.deepEqual(applyTeamBuild(moved, build, true).characterEquippedWeapon, { marina: bow.id });
+});
+
+test('weapon assignment rejects wrong types, missing gear and locked heroes', () => {
+  const save = createInitialSaveState();
+  const g = game(save);
+  for (const [hero, weapon] of [['marina', 'start_w_1'], ['marina', 'missing'], ['stella', 'start_w_3']]) {
+    g.handleEquipWeapon(hero, weapon);
+    assert.equal(g.state(), save);
+  }
 });
 
 for (const [day, id] of [[1, 'verdant'], [7, 'zephyr']] as const) {
@@ -174,6 +183,28 @@ test('fusion rechecks the latest saved builds inside the queued update', () => {
   const g = game({ ...save, savedTeamBuilds: [] });
   g.update(() => save);
   g.handleFuseArtifacts(['selected', 'a', 'saved'], upgraded, 10000, 1000);
+  assert.equal(g.state(), save);
+});
+
+test('salvage cannot remove locked, equipped or saved-team artifacts', () => {
+  const { save, helmets } = fusionFixture();
+  helmets[1].isLocked = true;
+  save.characterEquippedArtifacts = { marina: { helmet: 'b' } };
+  const g = game(save);
+  for (const id of ['saved', 'a', 'b', 'missing']) {
+    assert.equal(g.handleDeleteArtifact(id), false);
+    assert.equal(g.state(), save);
+  }
+  assert.equal(g.handleDeleteArtifact('selected'), true);
+  assert.deepEqual(g.state().inventoryArtifacts?.map(a => a.id), ['saved', 'a', 'b']);
+  assert.deepEqual(g.state().savedTeamBuilds, save.savedTeamBuilds);
+});
+
+test('salvage rechecks a newly protected artifact in the save updater', () => {
+  const { save } = fusionFixture();
+  const g = game({ ...save, savedTeamBuilds: [] });
+  g.update(() => save);
+  g.handleDeleteArtifact('saved');
   assert.equal(g.state(), save);
 });
 

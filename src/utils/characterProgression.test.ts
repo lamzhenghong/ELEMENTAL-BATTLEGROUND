@@ -46,4 +46,10 @@ assert.equal(tryLevelUpCharacter(maxed, 'marina'), maxed);
 const locked = { ...save(100000, 50), unlockedCharacterIds: [] };
 assert.equal(tryLevelUpCharacter(locked, 'marina'), locked);
 
+const legacyStacks = save(2000, 2);
+legacyStacks.inventoryItems.push({ ...legacyStacks.inventoryItems[0], id: 'legacy-extra', count: 0 });
+const upgraded = tryLevelUpCharacter(legacyStacks, 'marina');
+assert.equal(upgraded.inventoryItems.find(item => item.id === 'legacy-extra')?.count, 0);
+assert.equal(upgraded.inventoryItems[0].count, 1);
+
 console.log('character progression presentation classification ok');

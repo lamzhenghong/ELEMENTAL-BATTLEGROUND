@@ -23,7 +23,8 @@ import {
 } from '../utils/artifactAutoEquip';
 import {
   calculateCharacterBuildStats,
-  getUpgradedWeaponStats
+  getUpgradedWeaponStats,
+  weaponAttackContribution
 } from '../utils/characterBuildStats';
 import CharacterRoleBadge from './CharacterRoleBadge';
 import ForgeFocusStage from './ForgeFocusStage';
@@ -33,6 +34,8 @@ import CharacterProgressionPresentation, { type CharacterProgressionStats } from
 import ArtifactSetProgress from './artifacts/ArtifactSetProgress';
 import ArtifactSlotIcon from './artifacts/ArtifactSlotIcon';
 import HeroPortrait from './ui/HeroPortrait';
+import { useGameOverlay } from './ui/useGameOverlay';
+import { useTitleDialog } from './ui/useTitleDialog';
 import {
   getArtifactSetProgress,
   getPrimaryIncompleteSet,
@@ -78,7 +81,7 @@ interface InventoryManagerProps {
   onEquipArtifact?: (charId: string, slot: ArtifactSlot, artifactId: string | null) => void;
   onUnequipAllArtifacts?: (charId: string) => void;
   onLockArtifact?: (artId: string, lockState: boolean) => void;
-  onDeleteArtifact?: (artId: string) => void;
+  onDeleteArtifact?: (artId: string) => boolean;
   onAwardArtifacts?: (artifacts: Artifact[]) => void;
   fusionReservedIds?: ReadonlySet<string>;
   onFuseArtifacts?: (consumeArtifactIds: string[], upgradedArtifact: Artifact, costMora: number, costGems: number) => ForgeOperationResult;
@@ -184,6 +187,7 @@ export default function InventoryManager({
   const availableCatalyst = catalystItem ? catalystItem.count : 0;
   const availableMaterial = usesWit ? availableBooks : availableCatalyst;
   const materialName = usesWit ? "Hero's Wit" : 'Myconid Spore Catalyst';
+  const canLevelUp = charLevel < 80 && mora >= costSpecs.mora && availableMaterial >= costSpecs.materials;
 
   const handleLevelUpClick = () => {
     if (charLevel >= 80) {
@@ -500,9 +504,12 @@ export default function InventoryManager({
   const salvageConfirmArtifact = salvageConfirmArtifactId
     ? inventoryArtifacts.find(a => a.id === salvageConfirmArtifactId)
     : null;
+  useGameOverlay(Boolean(salvageConfirmArtifact));
+  const salvageDialog = useTitleDialog(Boolean(salvageConfirmArtifact), () => setSalvageConfirmArtifactId(null));
 
   const salvageConfirmModal = salvageConfirmArtifact ? (
     <div
+      ref={salvageDialog}
       className="fixed left-0 top-0 z-[9999] flex h-[100dvh] w-[100dvw] items-center justify-center overflow-y-auto bg-slate-950/85 px-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
@@ -512,19 +519,19 @@ export default function InventoryManager({
         paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
         paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
         overscrollBehavior: 'contain',
-        touchAction: 'none'
+        touchAction: 'pan-y'
       }}
     >
       <div className="relative my-auto max-h-[calc(100dvh-1.5rem)] w-full max-w-[min(24rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border border-red-500/40 bg-[#0b0f19] p-4 text-center shadow-[0_10px_45px_rgba(239,68,68,0.35)] sm:p-6">
-        <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full border border-red-500/30 bg-red-500/10 sm:h-12 sm:w-12">
-          <Trash2 className="h-5 w-5 animate-pulse text-red-400 sm:h-6 sm:w-6" />
+        <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg border border-red-500/30 bg-red-500/10 sm:h-12 sm:w-12">
+          <Trash2 className="h-5 w-5 text-red-400 sm:h-6 sm:w-6" />
         </div>
         <div className="mt-3 space-y-2 sm:mt-4">
           <h3 id="artifact-salvage-confirm-title" className="font-display text-sm font-black uppercase tracking-wider text-slate-100 sm:text-md">
             Salvage Artifact?
           </h3>
           <p className="font-mono text-[11px] font-bold uppercase leading-snug text-slate-100 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)] sm:text-xs">
-            Are you sure you want to delete and salvage <span className="font-black text-red-300 drop-shadow-[0_0_8px_rgba(248,113,113,0.45)]">{salvageConfirmArtifact.name}</span>? This action is permanent and cannot be undone!
+            Permanently remove <span className="font-black text-red-300">{salvageConfirmArtifact.name}</span> from your inventory? This cannot be undone.
           </p>
         </div>
 
@@ -532,20 +539,20 @@ export default function InventoryManager({
           <button
             onClick={() => {
               AetheriaAudioEngine.playClick();
-              onDeleteArtifact && onDeleteArtifact(salvageConfirmArtifact.id);
+              onDeleteArtifact?.(salvageConfirmArtifact.id);
               setSalvageConfirmArtifactId(null);
-              onShowAlert("Artifact Salvaged!", "Successfully salvaged and removed artifact from database registry.", "success");
             }}
-            className="flex-1 cursor-pointer rounded-lg bg-red-700 py-2.5 text-[10px] font-black uppercase tracking-wider text-white transition-transform hover:bg-red-600 active:scale-95"
+            className="min-h-11 flex-1 cursor-pointer rounded-lg bg-red-700 py-2.5 text-xs font-black uppercase tracking-wider text-white transition-transform hover:bg-red-600 active:scale-95"
           >
             Confirm
           </button>
           <button
+            data-dialog-initial-focus
             onClick={() => {
               AetheriaAudioEngine.playClick();
               setSalvageConfirmArtifactId(null);
             }}
-            className="flex-1 cursor-pointer rounded-lg border border-white/5 bg-slate-800 py-2.5 text-[10px] font-black uppercase tracking-wider text-slate-200 transition-transform hover:bg-slate-700 active:scale-95"
+            className="min-h-11 flex-1 cursor-pointer rounded-lg border border-white/15 bg-slate-800 py-2.5 text-xs font-black uppercase tracking-wider text-slate-200 transition-transform hover:bg-slate-700 active:scale-95"
           >
             Cancel
           </button>
@@ -1354,10 +1361,14 @@ export default function InventoryManager({
                             onShowAlert("Artifact is Equipped!", "Please unequip this artifact from " + equippedCharName + " before deleting it.", "error");
                             return;
                           }
+                          if (fusionReservedIds?.has(activeArt.id)) {
+                            onShowAlert('Saved team artifact', 'Remove this artifact from your saved team builds before salvaging it.', 'error');
+                            return;
+                          }
                           setSalvageConfirmArtifactId(activeArt.id);
                         }}
                         className={`inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border px-3 py-3 text-center text-xs font-black uppercase tracking-wider transition-all active:scale-[0.98] cursor-pointer ${
-                          activeArt.isLocked
+                          activeArt.isLocked || activeArt.equippedTo || fusionReservedIds?.has(activeArt.id)
                             ? 'bg-slate-800 text-slate-500 border-slate-700 cursor-not-allowed'
                             : 'bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border-rose-500/30'
                         }`}
@@ -1645,7 +1656,7 @@ export default function InventoryManager({
                       >
                         <div>
                           <span className="truncate max-w-[140px] block font-black uppercase text-xs text-slate-100">{w.name}</span>
-                          <span className="text-[11px] text-slate-400 block font-mono mt-1">Bonus: +{w.baseAtk} ATK • LV.{w.level}/50</span>
+                          <span className="text-[11px] text-slate-400 block font-mono mt-1">ATK +{weaponAttackContribution(w)} • LV.{w.level}/50</span>
                         </div>
                         <span className={`text-[10px] uppercase font-black tracking-widest px-2.5 py-1 rounded-md ${
                           equippedWeaponId === w.id
@@ -1693,26 +1704,26 @@ export default function InventoryManager({
                 ) : (
                   <div className="flex flex-wrap justify-center gap-2 text-[10px] font-black uppercase font-mono md:justify-start">
                     <span className="rounded border border-white/10 bg-black/30 px-2 py-1 text-slate-300">Lv. {charLevel} {'->'} Lv. {charLevel + 1}</span>
-                    <span className="rounded border border-amber-400/20 bg-amber-400/10 px-2 py-1 text-amber-300">{costSpecs.mora.toLocaleString()} Mora</span>
+                    <span className={`rounded border px-2 py-1 ${mora >= costSpecs.mora ? 'border-amber-400/20 bg-amber-400/10 text-amber-300' : 'border-rose-400/30 bg-rose-950/40 text-rose-300'}`}>{costSpecs.mora.toLocaleString()} Mora</span>
                     <span className={`rounded border px-2 py-1 ${usesWit ? 'border-indigo-400/20 bg-indigo-400/10 text-indigo-300' : 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300'}`}>
                       {costSpecs.materials} {materialName}
                     </span>
-                    <span className="rounded border border-white/10 bg-black/30 px-2 py-1 text-slate-400">{availableMaterial} left</span>
+                    <span className={`rounded border border-white/10 bg-black/30 px-2 py-1 ${availableMaterial >= costSpecs.materials ? 'text-slate-300' : 'text-rose-300'}`}>{availableMaterial} left</span>
                   </div>
                 )}
               </div>
 
               <button
                 onClick={handleLevelUpClick}
-                disabled={charLevel >= 80}
+                disabled={!canLevelUp}
                 className={`${
-                  charLevel >= 80
+                  !canLevelUp
                     ? 'bg-slate-800 text-slate-500 border-slate-700 shadow-none cursor-not-allowed border-slate-700 shadow-none'
                     : 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-[0_0_15px_rgba(251,191,36,0.30)] border-amber-300/30'
                 } font-black text-xs uppercase tracking-widest px-6 py-3 rounded-lg flex items-center gap-2 transition-all active:scale-95 cursor-pointer border`}
               >
                 <ArrowUpCircle className="w-5 h-5 text-current" />
-                {charLevel === 50 ? <span>Ascend</span> : <span>Level Up</span>}
+                {charLevel < 80 && !canLevelUp ? <span>Insufficient resources</span> : charLevel === 50 ? <span>Ascend</span> : <span>Level Up</span>}
                 <span className="text-[10px] opacity-75">{charLevel >= 80 ? 'Maxed' : `Lv. ${charLevel + 1}`}</span>
               </button>
             </div>

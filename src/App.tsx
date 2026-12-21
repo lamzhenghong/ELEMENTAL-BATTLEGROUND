@@ -1251,10 +1251,12 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
   };
 
   const handleEquipWeapon = (charId: string, weaponUid: string) => {
-    triggerSaveUpdate(prev => ({
-      ...prev,
-      characterEquippedWeapon: assignUniqueWeaponOwner(prev.characterEquippedWeapon || {}, charId, weaponUid)
-    }));
+    triggerSaveUpdate(prev => {
+      const hero = PLAYABLE_CHARACTERS.find(character => character.id === charId);
+      if (!hero || !prev.unlockedCharacterIds.includes(charId)) return prev;
+      if (weaponUid && !prev.inventoryWeapons.some(w => w.id === weaponUid && w.weaponType === hero.weaponType)) return prev;
+      return { ...prev, characterEquippedWeapon: assignUniqueWeaponOwner(prev.characterEquippedWeapon || {}, charId, weaponUid) };
+    });
   };
 
   const handleAddWeapon = (weapon: Weapon) => {
@@ -1340,6 +1342,7 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
 
   const handleEquipArtifact = (charId: string, slot: ArtifactSlot, artifactId: string | null) => {
     triggerSaveUpdate(prev => {
+      if (!prev.unlockedCharacterIds.includes(charId) || !PLAYABLE_CHARACTERS.some(c => c.id === charId)) return prev;
       const currentEquipped = { ...(prev.characterEquippedArtifacts || {}) };
       const currentArtifacts = [...(prev.inventoryArtifacts || [])];
 
@@ -1360,6 +1363,7 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
       } else {
         // Equip
         const artIdx = currentArtifacts.findIndex(a => a.id === artifactId);
+        if (artIdx < 0) return prev;
         if (artIdx !== -1) {
           const artifact = currentArtifacts[artIdx];
           if (artifact.slot !== slot) return prev;
@@ -1446,33 +1450,22 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
   };
 
   const handleDeleteArtifact = (artId: string) => {
+    const artifact = saveState.inventoryArtifacts?.find(a => a.id === artId);
+    const equipped = Object.values(saveState.characterEquippedArtifacts || {}).some(slots => Object.values(slots).includes(artId));
+    if (!artifact || artifact.isLocked || artifact.equippedTo || equipped || getSavedBuildArtifactIds(saveState.savedTeamBuilds).has(artId)) {
+      showInGameAlert('Artifact protected', 'Unlock and unequip the artifact, and remove it from saved team builds before salvaging it.', 'error');
+      return false;
+    }
     triggerSaveUpdate(prev => {
-      const currentArtifacts = (prev.inventoryArtifacts || []).filter(a => a.id !== artId);
-      const currentEquipped = { ...(prev.characterEquippedArtifacts || {}) };
-
-      Object.keys(currentEquipped).forEach(charId => {
-        const slots = currentEquipped[charId];
-        if (slots) {
-          const newSlots = { ...slots };
-          let modified = false;
-          Object.keys(newSlots).forEach(slot => {
-            if (newSlots[slot] === artId) {
-              delete newSlots[slot];
-              modified = true;
-            }
-          });
-          if (modified) {
-            currentEquipped[charId] = newSlots;
-          }
-        }
-      });
-
+      const current = prev.inventoryArtifacts?.find(a => a.id === artId);
+      const assigned = Object.values(prev.characterEquippedArtifacts || {}).some(slots => Object.values(slots).includes(artId));
+      if (!current || current.isLocked || current.equippedTo || assigned || getSavedBuildArtifactIds(prev.savedTeamBuilds).has(artId)) return prev;
       return {
         ...prev,
-        inventoryArtifacts: currentArtifacts,
-        characterEquippedArtifacts: currentEquipped
+        inventoryArtifacts: (prev.inventoryArtifacts || []).filter(a => a.id !== artId),
       };
     });
+    return true;
   };
 
   const handleAwardArtifact = (newArt: Artifact) => {
