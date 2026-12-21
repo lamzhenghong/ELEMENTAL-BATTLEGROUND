@@ -89,7 +89,9 @@ assert.doesNotMatch(choicePromptSource, /confirm\s*\(/, 'Choice selection must n
 
 assert.match(storyCutsceneSource, /scene:\s*StoryScene/, 'Cutscenes must consume resolved story scenes.');
 assert.match(storyCutsceneSource, /choice\?:\s*StoryChoiceDefinition/, 'Cutscenes must accept an authored choice.');
-assert.match(storyCutsceneSource, /z-\[60\]/, 'Cutscenes and choice controls must stack above developer chrome.');
+assert.match(storyCutsceneSource, /z-\[95\]/, 'Cutscenes must stack above dashboard chrome and below transitions.');
+assert.match(storyCutsceneSource, /return createPortal\([\s\S]*document\.body/, 'Cutscenes must escape menu stacking contexts.');
+assert.match(storyCutsceneSource, /useGameOverlay\(Boolean\(currentLine\)\)/, 'Hidden dashboard controls must be inert during dialogue.');
 assert.match(storyStageSource, /max-h-\[calc\(100dvh-/, 'Stage details must fit the dynamic viewport.');
 assert.match(storyStageSource, /overflow-y-auto/, 'Stage details must keep content scrollable.');
 assert.match(storyStageSource, /min-h-12/, 'Stage actions must remain touch friendly.');

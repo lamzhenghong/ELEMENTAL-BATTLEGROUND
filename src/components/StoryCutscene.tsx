@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { useGameOverlay } from './ui/useGameOverlay';
 import StoryDialogue from './StoryDialogue';
 import { motion, AnimatePresence } from 'motion/react';
 import type { StoryChoiceDefinition, StoryScene } from '../data/story';
@@ -25,6 +27,7 @@ export default function StoryCutscene({ scene, choice, onChoice, onComplete, bac
   const currentLine = slides[currentIndex];
   const artwork = scene.backgroundId ? getStoryArtwork(scene.backgroundId) : undefined;
   const hasArtwork = Boolean(artwork && failedArtworkId !== scene.backgroundId);
+  useGameOverlay(Boolean(currentLine));
 
   // Handle slide effects (shake, flash)
   useEffect(() => {
@@ -76,8 +79,8 @@ export default function StoryCutscene({ scene, choice, onChoice, onComplete, bac
 
   const defaultBg = backgroundGradient || "from-indigo-950 via-slate-900 to-black";
 
-  return (
-    <div className={`fixed inset-0 z-[60] flex max-h-[100dvh] items-center justify-center overflow-hidden bg-slate-950 select-none ${isShaking ? 'animate-shake' : ''}`}>
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label="Story dialogue" className="fixed inset-0 z-[95] isolate flex max-h-[100dvh] items-center justify-center overflow-hidden bg-slate-950 select-none">
       {/* Gradient remains mounted as a fast fallback while artwork loads. */}
       <div className={`absolute inset-0 bg-gradient-to-tr ${defaultBg}`}>
         {!hasArtwork && (
@@ -103,7 +106,7 @@ export default function StoryCutscene({ scene, choice, onChoice, onComplete, bac
               '--story-desktop-position': artwork.desktopPosition,
             } as React.CSSProperties}
           />
-          <div
+        <div
             aria-hidden="true"
             className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(2,6,23,0.18)_0%,rgba(2,6,23,0.34)_52%,rgba(2,6,23,0.88)_100%)]"
           />
@@ -124,7 +127,7 @@ export default function StoryCutscene({ scene, choice, onChoice, onComplete, bac
       </AnimatePresence>
 
       {/* Narrative Portrayal Visual Scene */}
-      <div className="relative flex h-full w-full max-w-4xl flex-col items-center justify-center px-4 pb-36 sm:px-6 sm:pb-40 md:pb-48 landscape:pb-28">
+      <div className={`relative flex h-full w-full max-w-4xl flex-col items-center justify-center px-4 pb-36 sm:px-6 sm:pb-40 md:pb-48 landscape:pb-28 ${isShaking ? 'animate-shake' : ''}`}>
         
         {/* Animated Speaker Avatar representation in center of screen */}
         <AnimatePresence mode="wait">
@@ -160,6 +163,7 @@ export default function StoryCutscene({ scene, choice, onChoice, onComplete, bac
           onSkip={handleSkip}
         />
       )}
-    </div>
+    </div>,
+    document.body
   );
 }
