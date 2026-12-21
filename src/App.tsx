@@ -64,6 +64,7 @@ import { assignUniqueWeaponOwner, equipAvailableStarter, normalizeUniqueEquipped
 import { getActivePartyResonances } from './utils/partyResonance';
 import { unlockNextPortraitTier } from './utils/portraitEffects';
 import mainMenuVideo from '../assets/main_menu_bg.mp4';
+import mainMenuPoster from '../assets/main_menu_bg.jpg';
 import gameLogoImg from '../assets/game_logo_256.png';
 import StoryCutscene from './components/StoryCutscene';
 import { getStageDialogue, getCharacterStoryScript, getStoryScene } from './data/storyStages';
@@ -2379,6 +2380,8 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
       <div className="relative min-h-screen overflow-x-hidden text-slate-100">
         <MainMenu
           backgroundVideo={mainMenuVideo}
+          backgroundPoster={mainMenuPoster}
+          staticBackdrop={prefersReducedMotion || motionIntensity === 0}
           logo={gameLogoImg}
           username={cloudAccount.profile?.username ?? null}
           email={cloudAccount.user?.email ?? null}

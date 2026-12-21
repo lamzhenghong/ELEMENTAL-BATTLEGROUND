@@ -9,12 +9,13 @@ import {
   VolumeX,
 } from 'lucide-react';
 import VersionBadge from './ui/VersionBadge';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { AetheriaAudioEngine } from '../utils/audio';
 import { isMenuClickTarget } from '../utils/menuPresentation';
 
 interface MainMenuProps {
   backgroundVideo: string;
+  backgroundPoster?: string;
   logo: string;
   username: string | null;
   email: string | null;
@@ -22,6 +23,7 @@ interface MainMenuProps {
   syncLabel: string;
   saveStatus?: ReactNode;
   bgmEnabled: boolean;
+  staticBackdrop?: boolean;
   onStart: () => void;
   onAccount: () => void;
   onSettings: () => void;
@@ -32,6 +34,7 @@ interface MainMenuProps {
 
 export default function MainMenu({
   backgroundVideo,
+  backgroundPoster,
   logo,
   username,
   email,
@@ -39,6 +42,7 @@ export default function MainMenu({
   syncLabel,
   saveStatus,
   bgmEnabled,
+  staticBackdrop = false,
   onStart,
   onAccount,
   onSettings,
@@ -46,20 +50,34 @@ export default function MainMenu({
   onExit,
   onToggleBgm,
 }: MainMenuProps) {
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const node = video.current;
+    if (!node) return;
+    const update = () => {
+      if (document.hidden) node.pause();
+      else void node.play().catch(() => {});
+    };
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => { document.removeEventListener('visibilitychange', update); node.pause(); };
+  }, [staticBackdrop]);
   return (
     <div className="aether-main-menu" onClickCapture={event => {
       const button = (event.target as Element).closest<HTMLButtonElement>('button');
       if (isMenuClickTarget(Boolean(button), button?.disabled ?? false, button?.getAttribute('aria-disabled') ?? null)) AetheriaAudioEngine.playClick();
     }}>
-      <video
+      {staticBackdrop ? <img className="aether-main-menu__video" src={backgroundPoster} alt="" /> : <video
+        ref={video}
         className="aether-main-menu__video"
         src={backgroundVideo}
+        poster={backgroundPoster}
         autoPlay
         loop
         muted
         playsInline
         aria-hidden="true"
-      />
+      />}
       <div className="aether-main-menu__shade" aria-hidden="true" />
 
       <header className="aether-main-menu__header">

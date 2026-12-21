@@ -12,11 +12,11 @@ export default function MenuSurface({ screen, paused, lowGraphics, children }: {
   useEffect(() => {
     const node = ambientRef.current;
     if (!node) { setVisible(false); return; }
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: 0 });
-    observer.observe(node);
+    const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: 0 });
+    observer?.observe(node);
     const onVisibility = () => setForeground(!document.hidden);
     document.addEventListener('visibilitychange', onVisibility);
-    return () => { observer.disconnect(); document.removeEventListener('visibilitychange', onVisibility); };
+    return () => { observer?.disconnect(); document.removeEventListener('visibilitychange', onVisibility); };
   }, [profile.ambient]);
 
   // Fullscreen combat HUDs must escape the menu's isolated stacking context.

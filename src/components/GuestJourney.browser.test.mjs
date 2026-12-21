@@ -65,6 +65,8 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
       await page.goto(origin, { waitUntil: 'domcontentloaded' });
       const exit = page.getByRole('button', { name: 'Exit', exact: true });
       await exit.click({ timeout: 25000 });
+      assert.equal(await page.locator('.aether-main-menu video').count(), 0);
+      await page.waitForFunction(() => document.querySelector('img.aether-main-menu__video')?.naturalWidth > 0);
       const dialog = page.getByRole('dialog', { name: 'LEAVE GAME?' });
       await dialog.waitFor();
       assert.equal(await page.evaluate(() => document.activeElement.textContent), 'CANCEL');
