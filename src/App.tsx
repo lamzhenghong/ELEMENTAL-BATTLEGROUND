@@ -3885,7 +3885,7 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
             scene={activeCutsceneScene}
             onComplete={() => {
               setActiveCutsceneScene(null);
-              showInGameAlert("Victory!", "Story battle resolved successfully. Spent drops added to inventory!", "success");
+              showInGameAlert("Victory!", storyBattleConfig.payout?.firstClear ? 'First-clear rewards collected.' : 'Stage cleared again.', "success");
             }}
           />
         )}

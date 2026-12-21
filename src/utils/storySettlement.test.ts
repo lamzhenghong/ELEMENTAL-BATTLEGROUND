@@ -57,6 +57,11 @@ test('a character act pays currency once, unlocks its memory and never adds leve
   assert.deepEqual(first.characterPortraits, save.characterPortraits);
   assert.deepEqual(first.characterLevels, save.characterLevels);
   assert.deepEqual(settleStoryVictory(first, 'char-aurelia-1', false, {}, victory), first);
+  const replay = settleStoryVictory(first, 'char-aurelia-1', false, {}, { ...victory, duration: 1 });
+  assert.equal(replay.storyProgress?.fastestClearTimes['char-aurelia-1'], 1);
+  assert.equal(replay.storyProgress?.completedCharacterStoryActs.aurelia, 1);
+  assert.equal(replay.mora, first.mora);
+  assert.equal(replay.aetherGems, first.aetherGems);
   const second = settleStoryVictory(first, 'char-marina-1', false, {}, victory);
   assert.equal(second.mora - first.mora, 10000);
   assert.equal(second.aetherGems - first.aetherGems, 150);

@@ -67,7 +67,7 @@ export default function MobileJoystick({ onMove, placementStyle }: MobileJoystic
 
   return (
     <div
-      className="fixed z-50 select-none touch-none flex items-center justify-center pointer-events-auto"
+      className="mobile-joystick fixed z-50 select-none touch-none flex items-center justify-center pointer-events-auto"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -80,7 +80,7 @@ export default function MobileJoystick({ onMove, placementStyle }: MobileJoystic
     >
       {/* Joystick Base Ring */}
       <div 
-        className="w-full h-full rounded-full bg-slate-950/40 border border-white/10 backdrop-blur-sm relative flex items-center justify-center shadow-lg"
+        className="mobile-joystick__base w-full h-full rounded-full relative flex items-center justify-center"
         style={{
           boxShadow: isActive ? '0 0 20px rgba(99, 102, 241, 0.25)' : 'none',
           borderColor: isActive ? 'rgba(99, 102, 241, 0.4)' : 'rgba(255, 255, 255, 0.1)',
@@ -92,7 +92,7 @@ export default function MobileJoystick({ onMove, placementStyle }: MobileJoystic
 
         {/* Joystick Knob */}
         <div
-          className="w-12 h-12 rounded-full bg-indigo-500/60 border border-indigo-400/80 shadow-[0_0_15px_rgba(99,102,241,0.5)] flex items-center justify-center transition-transform duration-75 active:scale-95 touch-none"
+          className="mobile-joystick__knob w-12 h-12 rounded-full border flex items-center justify-center touch-none"
           style={{
             transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
             backgroundColor: isActive ? 'rgba(99, 102, 241, 0.8)' : 'rgba(99, 102, 241, 0.5)',

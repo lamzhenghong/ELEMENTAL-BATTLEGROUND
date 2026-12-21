@@ -58,12 +58,13 @@ export default function MobileControls({
 
   return (
     <div 
-      className="pointer-events-none fixed inset-0 z-50 select-none touch-none"
+      className="mobile-combat-controls pointer-events-none fixed inset-0 z-50 select-none touch-none"
       onPointerDown={(e) => e.stopPropagation()} // Stop propagation to canvas
     >
       {/* 1. Attack Button (Center, largest) */}
       <button
         type="button" aria-label="Strike"
+        data-control="strike"
         onClick={e => { if (!e.detail) onAttack(); }}
         onPointerDown={(e) => handleAction(e, onAttack)}
         className="pointer-events-auto fixed bg-[#0d131f]/80 border border-white/20 active:bg-white/10 text-white rounded-full flex items-center justify-center active:scale-95 transition-all cursor-pointer overflow-hidden z-20"
@@ -88,6 +89,8 @@ export default function MobileControls({
           }
         }}
         type="button" aria-label="Skill"
+        data-control="skill"
+        data-cooling={skillCooldown > 0}
         onClick={e => { if (!e.detail) onSkill(); }}
         disabled={skillCooldown > 0}
         className="pointer-events-auto fixed rounded-full flex flex-col items-center justify-center active:scale-95 transition-colors cursor-pointer border overflow-hidden bg-[#0d131f]/80 disabled:border-white/15 z-20"
@@ -113,6 +116,8 @@ export default function MobileControls({
       {/* 3. Parry/Block Button (Left) */}
       <button
         type="button" aria-label="Parry" aria-pressed={isParrying}
+        data-control="parry"
+        data-cooling={parryCooldown > 0}
         onPointerDown={e => {
           if (parryCooldown > 0 || parryPointer.current !== null || e.button !== 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -159,6 +164,8 @@ export default function MobileControls({
           }
         }}
         type="button" aria-label="Dash"
+        data-control="dash"
+        data-cooling={dodgeCooldown > 0}
         onClick={e => { if (!e.detail) onDodge(); }}
         disabled={dodgeCooldown > 0}
         className="pointer-events-auto fixed rounded-full flex flex-col items-center justify-center active:scale-95 transition-colors cursor-pointer border overflow-hidden bg-[#0d131f]/80 disabled:border-white/15 z-20"
@@ -184,6 +191,8 @@ export default function MobileControls({
       {/* 5. Ultimate Burst Button (Right) */}
       <button
         type="button" aria-label={`Burst ${ultPercent}%`}
+        data-control="burst"
+        data-ready={ultReady}
         onClick={e => { if (!e.detail) onUltimate(); }}
         onPointerDown={(e) => handleAction(e, onUltimate)}
         className="pointer-events-auto fixed rounded-full flex flex-col items-center justify-center active:scale-95 transition-colors cursor-pointer border overflow-hidden bg-[#0d131f]/80 z-20"
@@ -199,8 +208,9 @@ export default function MobileControls({
           ...layoutStyles.ultimate,
         }}
       >
-        <Sparkles className="w-4 h-4" />
-        <span className="text-[9px] font-bold mt-0.5 leading-none">{ultPercent}%</span>
+        <span className="mobile-burst-charge" style={{ '--charge': `${ultPercent}%` } as React.CSSProperties} aria-hidden="true" />
+        <Sparkles className="w-4 h-4 relative" />
+        <span className="relative text-[9px] font-bold mt-0.5 leading-none">{ultPercent}%</span>
       </button>
     </div>
   );

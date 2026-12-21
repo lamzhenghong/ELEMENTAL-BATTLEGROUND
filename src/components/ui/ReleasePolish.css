@@ -40,6 +40,20 @@
 .progression-result h2 { font-family:Georgia,serif; letter-spacing:0; }
 .progression-result__portrait { border:1px solid var(--progress-ink); border-radius:5px; outline:1px solid color-mix(in srgb,var(--progress-ink) 30%,transparent); outline-offset:3px; }
 .progression-result__stat { background:#050c16; border-bottom:2px solid color-mix(in srgb,var(--progress-ink) 60%,transparent); font-variant-numeric:tabular-nums; }
+.mobile-combat-controls button[data-control] { background:#08131ee8; outline:1px solid #ffffff18; outline-offset:2px; }
+.mobile-combat-controls button[data-control="strike"] { border:1px solid #bcd7e4aa; background:radial-gradient(ellipse at 50% 25%,#294358,#0a1421 75%); }
+.mobile-combat-controls button[data-control] > span:not(.mobile-burst-charge) { font-size:10px; font-weight:800; }
+.mobile-combat-controls button[data-cooling=true] { box-shadow:none!important; outline-color:transparent; }
+.mobile-combat-controls button[data-control="parry"][aria-pressed=true] { background:#163c48; border-color:#a2efff!important; }
+.mobile-burst-charge { position:absolute; inset:0; background:conic-gradient(#e4b959a0 var(--charge),#ffffff0a 0); mask-image:radial-gradient(transparent 60%,#000 64%); pointer-events:none; }
+.mobile-combat-controls button[data-ready=true] { background:#c58f1e25; outline-color:#ffe09a9a; }
+.mobile-joystick__base { background:#071420b8; border:1px solid #719dbf55; }
+.mobile-joystick__knob { color:#cbefff; background:#3d8d9c!important; border-color:#9deefa; box-shadow:0 2px 8px #0007; }
+.mobile-joystick[data-active=true] .mobile-joystick__knob { background:#56b9bb!important; }
+.mobile-layout-editor { background-color:#08111e; background-image:linear-gradient(#7dacc40d 1px, transparent 1px),linear-gradient(90deg,#7dacc40d 1px,transparent 1px); background-size:28px 28px; }
+.mobile-layout-editor button[data-control-id] { border-color:#71bdcc80; color:#d6edf7; background:#0c1c2ce8; }
+.mobile-layout-editor button[data-control-id="specialUltimate"] { border-color:#e3c4ff; }
+.mobile-layout-editor button:focus-visible { outline:2px solid #ffdc82; outline-offset:2px; }
 @media(max-height:450px) { .progression-result { max-width:min(100%,620px); padding:12px; } .progression-result__stat { padding-block:7px; } .progression-result .grid-cols-3 { margin-top:12px; } }
 @media(max-height:500px) { .enemy-archive-entry { padding:10px; } .enemy-archive-filters button { padding-inline:8px; } }
 @media (max-height: 500px) {

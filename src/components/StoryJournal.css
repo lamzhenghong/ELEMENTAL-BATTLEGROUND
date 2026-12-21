@@ -133,6 +133,8 @@
 .play-story-act, .story-act-done { text-transform: uppercase; font-size: 11px; font-weight: 900; color: var(--accent); }
 .play-story-act { padding: 0 17px; min-height: 44px; background: var(--accent); color: #051616; border-radius: 5px; }
 .play-story-act:hover { background: #c9ffed; }
+.story-act-replay { display:flex; align-items:center; gap:8px; min-height:44px; padding:0 14px; border-radius:5px; background: #102c29; color: #9af1d3; border: 1px solid #4fcda255; font-size:11px; font-weight:800; text-transform:uppercase; }
+.story-act-replay:hover { background: #19433a; }
 .story-no-results { padding: 28px 16px; text-align: center; color: var(--quiet); }
 .story-records { align-items: start; }
 .story-record h3 { font-size: 14px; font-weight: 750; margin-top: 4px; }

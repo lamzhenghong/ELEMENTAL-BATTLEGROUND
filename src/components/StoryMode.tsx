@@ -643,9 +643,9 @@ export default function StoryMode({
                                   <Swords size={16} aria-hidden="true" /> Play Act
                                 </button>
                               ) : (
-                                <span className="story-act-done">
-                                  <CheckCircle2 size={16} aria-hidden="true" /> Cleared
-                                </span>
+                                <button type="button" onClick={() => handlePlayCharStoryAct(char.id, act.index)} className="story-act-replay">
+                                  <CheckCircle2 size={16} aria-hidden="true" /> Replay Act
+                                </button>
                               )
                             ) : (
                               <div className="flex items-center gap-1 text-[10px] text-slate-400 font-bold font-mono uppercase shrink-0">
