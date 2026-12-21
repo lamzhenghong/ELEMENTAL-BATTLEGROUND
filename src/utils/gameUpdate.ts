@@ -5,7 +5,7 @@ import type { AppScreen } from './aetherTransition';
 export type Release = typeof GAME_RELEASE;
 export type UpdateScreen = Extract<AppScreen, 'menu' | 'home'>;
 const handoffKey = 'eb:update';
-const intervalMs = 5 * 60_000;
+const intervalMs = 30_000;
 
 export function safeUpdateScreen(screen: AppScreen, status: CloudSyncStatus, blocked: boolean): UpdateScreen | null {
   if (blocked || (screen !== 'menu' && screen !== 'home')) return null;
@@ -75,7 +75,7 @@ export function watchGameUpdates(setReady: (release: Release | null) => void) {
   let lastCheck = 0;
   let investigating = 0;
   let registration: ServiceWorkerRegistration | undefined;
-  let registering = false;
+  let checking = false;
   let workers: ServiceWorkerContainer | undefined;
   try { workers = navigator.serviceWorker; } catch { /* Some browsers disable workers. */ }
 
@@ -91,18 +91,27 @@ export function watchGameUpdates(setReady: (release: Release | null) => void) {
   };
 
   const check = async () => {
-    if (stopped || document.hidden || navigator.onLine === false || registering) return;
+    if (stopped || document.hidden || navigator.onLine === false || checking) return;
+    checking = true;
     lastCheck = Date.now();
-    if (workers && !registration) {
-      registering = true;
-      try {
-        registration = await workers.register('/sw.js', { scope: '/', updateViaCache: 'none' });
-      } catch { /* The network-only client can still check the release file. */ }
-      finally { registering = false; }
-    } else if (registration && !registration.installing) {
-      void registration.update().catch(() => { /* Offline or incomplete release; retry later. */ });
+    try {
+      if (workers && !registration) {
+        try {
+          registration = await workers.register('/sw.js', { scope: '/', updateViaCache: 'none' });
+        } catch { /* The network-only client can still check the release file. */ }
+      }
+      if (stopped) return;
+      // Registration alone does not reliably refresh an existing mobile worker.
+      // Check the server first to avoid fetching the large worker every poll.
+      const latest = await fetchRelease();
+      if (!stopped && registration && !registration.installing &&
+          latest && latest.build !== GAME_BUILD) {
+        await registration.update().catch(() => { /* Retry after a partial deployment. */ });
+      }
+    } finally {
+      checking = false;
+      if (!stopped) void inspect();
     }
-    if (!stopped) void inspect();
   };
   const resume = () => {
     if (!document.hidden && Date.now() - lastCheck >= 10_000) void check();
@@ -111,6 +120,7 @@ export function watchGameUpdates(setReady: (release: Release | null) => void) {
   workers?.addEventListener('controllerchange', activated);
   document.addEventListener('visibilitychange', resume);
   window.addEventListener('pageshow', resume);
+  window.addEventListener('focus', resume);
   window.addEventListener('online', check);
   const timer = window.setInterval(check, intervalMs);
   void check();
@@ -120,6 +130,7 @@ export function watchGameUpdates(setReady: (release: Release | null) => void) {
     workers?.removeEventListener('controllerchange', activated);
     document.removeEventListener('visibilitychange', resume);
     window.removeEventListener('pageshow', resume);
+    window.removeEventListener('focus', resume);
     window.removeEventListener('online', check);
   };
 }
