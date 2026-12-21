@@ -14,6 +14,7 @@ interface MobileControlsProps {
   isParrying: boolean;
   skillCooldown: number;
   dodgeCooldown: number;
+  stamina: number;
   parryCooldown: number;
   ultimateEnergy: number;
   ultimateMaxEnergy: number;
@@ -31,6 +32,7 @@ export default function MobileControls({
   isParrying,
   skillCooldown,
   dodgeCooldown,
+  stamina,
   parryCooldown,
   ultimateEnergy,
   ultimateMaxEnergy,
@@ -42,6 +44,7 @@ export default function MobileControls({
   const elemColor = ELEMENT_VISUALS[activeElement].color;
   const ultReady = ultimateEnergy >= ultimateMaxEnergy;
   const ultPercent = ultReady ? 100 : Math.min(99, Math.floor(100 * ultimateEnergy / ultimateMaxEnergy));
+  const dashBlocked = dodgeCooldown > 0 || stamina < 20;
 
   const release = (event: React.PointerEvent<HTMLButtonElement>) => {
     if (event.pointerId !== parryPointer.current) return;
@@ -157,30 +160,32 @@ export default function MobileControls({
       {/* 4. Dash/Dodge Button (Bottom) */}
       <button
         onPointerDown={(e) => {
-          if (dodgeCooldown <= 0) {
+          if (!dashBlocked) {
             handleAction(e, onDodge);
           } else {
             e.stopPropagation();
           }
         }}
         type="button" aria-label="Dash"
+        title={`Dash · ${stamina}/100 stamina`}
         data-control="dash"
         data-cooling={dodgeCooldown > 0}
         onClick={e => { if (!e.detail) onDodge(); }}
-        disabled={dodgeCooldown > 0}
+        disabled={dashBlocked}
         className="pointer-events-auto fixed rounded-full flex flex-col items-center justify-center active:scale-95 transition-colors cursor-pointer border overflow-hidden bg-[#0d131f]/80 disabled:border-white/15 z-20"
         style={{
           width: '44px',
           height: '44px',
           borderColor: dodgeCooldown > 0 ? 'rgba(255,255,255,0.05)' : 'rgba(16, 185, 129, 0.6)',
-          color: dodgeCooldown > 0 ? '#64748b' : '#34d399',
-          boxShadow: dodgeCooldown > 0 ? 'none' : '0 0 15px rgba(16, 185, 129, 0.4), inset 0 0 8px rgba(16, 185, 129, 0.1)',
+          color: dashBlocked ? '#94a3b8' : '#34d399',
+          boxShadow: dashBlocked ? 'none' : '0 0 15px rgba(16, 185, 129, 0.4), inset 0 0 8px rgba(16, 185, 129, 0.1)',
           touchAction: 'none',
           ...layoutStyles.dash,
         }}
       >
-        <RefreshCw className="w-4 h-4" />
-        <span className="text-[9px] font-bold mt-0.5 leading-none">DASH</span>
+        <span className="mobile-dash-charge" data-low={stamina < 20} style={{ '--charge': `${stamina}%` } as React.CSSProperties} aria-hidden="true" />
+        <RefreshCw className="w-4 h-4 relative" />
+        <span className="relative text-[9px] font-bold mt-0.5 leading-none">{stamina < 20 ? 'LOW' : 'DASH'}</span>
         {dodgeCooldown > 0 && (
           <div className="absolute inset-0 bg-[#0d131f]/90 flex items-center justify-center text-xs font-mono font-black text-red-400">
             {Math.ceil(dodgeCooldown)}s

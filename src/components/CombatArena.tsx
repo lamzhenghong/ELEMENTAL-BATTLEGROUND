@@ -611,6 +611,7 @@ export default function CombatArena({
   const weatherMeteorTimerRef = useRef<number>(0);
   const [stamina, setStamina] = useState<number>(100);
   const staminaRef = useRef<number>(100);
+  const staminaDisplayTickRef = useRef<number>(-Infinity);
   const [domDamageTexts, setDomDamageTexts] = useState<FloatingDamageTextEntry[]>([]);
   const damageTextBucketsRef = useRef(new Map<string, {
     id: string;
@@ -2093,7 +2094,7 @@ export default function CombatArena({
       return;
     }
     staminaRef.current = Math.max(0, staminaRef.current - 20);
-    setStamina(Math.round(staminaRef.current));
+    setStamina(Math.floor(staminaRef.current));
 
     // Set cooldown (reduce by 30% if Zephyr Pace is active in Dungeon)
     const baseCd = (loopStateRef.current.dungeonMode && loopStateRef.current.dungeonBuffs.includes('Zephyr Pace') ? 0.7 : 1.0) *
@@ -4291,9 +4292,10 @@ export default function CombatArena({
         staminaRef.current = Math.min(100, staminaRef.current + baseRegen);
       }
 
-      // Sync React state stamina periodically to avoid performance bottlenecks
-      if (Math.random() < 0.1) {
-        setStamina(Math.round(staminaRef.current));
+      // Sample the readout at a stable cadence independent of monitor refresh rate.
+      if (now - staminaDisplayTickRef.current >= 100) {
+        staminaDisplayTickRef.current = now;
+        setStamina(Math.floor(staminaRef.current));
       }
 
       if (isMoving) {
@@ -6028,6 +6030,7 @@ export default function CombatArena({
   const energyPercent = (member: CombatCharacter) =>
     member.ultimateEnergy >= member.ultimateMaxEnergy ? 100 : Math.min(99, Math.floor(100 * member.ultimateEnergy / member.ultimateMaxEnergy));
   const burstCharge = activeChar ? energyPercent(activeChar) : 0;
+  const weatherDetail = getWeatherAnnouncement(currentWeather, weatherRarity).subtitle;
   const battlefield = arenaLocationRef.current;
   const encounter = useMemo(() => storyMode ? getStageSpec(storyStageId, storyChoiceSelections).name : battlefield.name,
     [storyMode, storyStageId, storyChoiceSelections, battlefield]);
@@ -6080,7 +6083,7 @@ export default function CombatArena({
             <strong>{sessionPresentation.progressLabel}</strong>
           </h3>
           <div className="battle-conditions">
-            <span className="battle-weather" data-weather={currentWeather} data-rarity={weatherRarity}>
+            <span className="battle-weather" data-weather={currentWeather} data-rarity={weatherRarity} title={weatherDetail} aria-label={`${currentWeather}: ${weatherDetail}`}>
               {currentWeather === 'Sunny' && <Sun />}
               {currentWeather === 'Rain' && <CloudRain />}
               {currentWeather === 'Thunderstorm' && <CloudLightning />}
@@ -6088,6 +6091,7 @@ export default function CombatArena({
               {!isNormalWeather(currentWeather) && <Sparkles />}
               {currentWeather}
             </span>
+            {!isMobile && <span className="battle-weather-detail">{weatherDetail}</span>}
             {activeAetherEcho && <span style={{ color: activeAetherEcho.auraColor }}>
               <Sparkles /> Echo {activeAetherEcho.rarity} x{activeAetherEcho.damageMultiplier}
             </span>}
@@ -6732,9 +6736,10 @@ export default function CombatArena({
                 onClick={event => { if (event.detail === 0) triggerParryBlock(false); }}>
                 <ShieldAlert /><span>{isParrying ? 'Guard' : parryCd > 0 ? `${parryCd.toFixed(1)}s` : <>Parry <kbd>C</kbd></>}</span>
               </button>
-              <button type="button" aria-label="Dash" title="Dash [Space] · 20 stamina" className="battle-dash"
-                disabled={dodgeCd > 0} onClick={() => triggerDodgeDash()}>
+              <button type="button" aria-label="Dash" title={`Dash [Space] · ${stamina}/100 stamina · Costs 20`} className="battle-dash"
+                disabled={dodgeCd > 0 || stamina < 20} onClick={() => triggerDodgeDash()}>
                 <RefreshCw /><span>{dodgeCd > 0 ? `${dodgeCd.toFixed(1)}s` : stamina < 20 ? 'Low stamina' : <>Dash <kbd>Spc</kbd></>}</span>
+                <i className="battle-dash-charge" data-low={stamina < 20} style={{ width: `${stamina}%` }} aria-hidden="true" />
               </button>
               <button type="button" aria-label="Skill" title="Skill [E]" className="battle-skill"
                 disabled={activeSkillCooldown > 0} onClick={() => triggerElementalSkill()}>
@@ -6813,6 +6818,7 @@ export default function CombatArena({
             isParrying={isParrying}
             skillCooldown={activeSkillCooldown}
             dodgeCooldown={dodgeCd}
+            stamina={stamina}
             parryCooldown={parryCd}
             ultimateEnergy={activeChar?.ultimateEnergy || 0}
             ultimateMaxEnergy={activeChar?.ultimateMaxEnergy || 100}

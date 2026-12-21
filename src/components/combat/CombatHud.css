@@ -69,6 +69,12 @@
 .battle-weather:is([data-weather=Rain], [data-weather=Snow]) { color: #90dbff; }
 .battle-weather[data-weather=Thunderstorm] { color: #d8bcff; }
 .battle-weather:not([data-rarity=Normal]) { color: #fcacdd; }
+.battle-weather-detail { color: #a9c1d5; text-transform: none; font-size: 10px; }
+.battle-dash-charge { position: absolute; left: 0; bottom: 0; height: 3px; background: #69dcc4; pointer-events: none; }
+.battle-dash-charge[data-low=true] { background: #fda4af; }
+.mobile-dash-charge { position:absolute; inset:0; background:conic-gradient(#69dcc4a0 var(--charge),#ffffff12 0); mask-image:radial-gradient(transparent 60%,#000 64%); pointer-events:none; }
+.mobile-dash-charge[data-low=true] { background:conic-gradient(#fda4afa0 var(--charge),#ffffff12 0); }
+@media (max-width: 1500px) { .battle-weather-detail { display: none!important; } }
 .battle-bonuses, .battle-perks { color: #75e6ce; }
 .battle-bonuses { max-width: 40%; }
 .battle-bonuses > span, .battle-perks > span {
