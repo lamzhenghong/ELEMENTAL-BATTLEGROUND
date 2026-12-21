@@ -76,7 +76,8 @@ export default function BossModelPreview({ identity }: BossModelPreviewProps) {
     if (!context) return;
 
     let animationFrame = 0;
-    let isVisible = false;
+    const hasVisibilityObserver = typeof IntersectionObserver !== 'undefined';
+    let isVisible = !hasVisibilityObserver;
     let lastDraw = -Infinity;
     let width = 1;
     let height = 1;
@@ -98,7 +99,7 @@ export default function BossModelPreview({ identity }: BossModelPreviewProps) {
         timeMs,
         width,
         height,
-        reducedMotionQuery.matches
+        reducedMotionQuery.matches || !hasVisibilityObserver
       );
       drawBossModel(
         context,
@@ -109,7 +110,7 @@ export default function BossModelPreview({ identity }: BossModelPreviewProps) {
         },
         timeMs,
         width < 360,
-        reducedMotionQuery.matches
+        reducedMotionQuery.matches || !hasVisibilityObserver
       );
     };
 
@@ -118,7 +119,7 @@ export default function BossModelPreview({ identity }: BossModelPreviewProps) {
         drawFrame(timeMs);
         lastDraw = timeMs;
       }
-      if (canAnimatePreview(isVisible, !document.hidden, reducedMotionQuery.matches)) {
+      if (canAnimatePreview(isVisible, !document.hidden, reducedMotionQuery.matches || !hasVisibilityObserver)) {
         animationFrame = window.requestAnimationFrame(animate);
       }
     };
@@ -127,37 +128,42 @@ export default function BossModelPreview({ identity }: BossModelPreviewProps) {
       window.cancelAnimationFrame(animationFrame);
       if (isVisible && !document.hidden) drawFrame(performance.now());
       lastDraw = -Infinity;
-      if (canAnimatePreview(isVisible, !document.hidden, reducedMotionQuery.matches)) {
+      if (canAnimatePreview(isVisible, !document.hidden, reducedMotionQuery.matches || !hasVisibilityObserver)) {
         animationFrame = window.requestAnimationFrame(animate);
       }
     };
 
     resizeCanvas();
-    const resizeObserver = new ResizeObserver(() => {
+    const resize = () => {
       resizeCanvas();
       startAnimation();
-    });
-    resizeObserver.observe(canvas);
+    };
+    const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+    resizeObserver?.observe(canvas);
+    if (!resizeObserver) window.addEventListener('resize', resize);
 
-    const visibilityObserver = new IntersectionObserver(
+    const visibilityObserver = hasVisibilityObserver ? new IntersectionObserver(
       ([entry]) => {
         isVisible = entry.isIntersecting;
         if (isVisible) startAnimation();
         else window.cancelAnimationFrame(animationFrame);
       },
       { rootMargin: '20px' }
-    );
-    visibilityObserver.observe(canvas);
+    ) : null;
+    visibilityObserver?.observe(canvas);
 
-    reducedMotionQuery.addEventListener('change', startAnimation);
+    if (reducedMotionQuery.addEventListener) reducedMotionQuery.addEventListener('change', startAnimation);
+    else reducedMotionQuery.addListener(startAnimation);
     document.addEventListener('visibilitychange', startAnimation);
     startAnimation();
 
     return () => {
       window.cancelAnimationFrame(animationFrame);
-      resizeObserver.disconnect();
-      visibilityObserver.disconnect();
-      reducedMotionQuery.removeEventListener('change', startAnimation);
+      resizeObserver?.disconnect();
+      if (!resizeObserver) window.removeEventListener('resize', resize);
+      visibilityObserver?.disconnect();
+      if (reducedMotionQuery.removeEventListener) reducedMotionQuery.removeEventListener('change', startAnimation);
+      else reducedMotionQuery.removeListener(startAnimation);
       document.removeEventListener('visibilitychange', startAnimation);
     };
   }, [identity.color, previewEnemy]);

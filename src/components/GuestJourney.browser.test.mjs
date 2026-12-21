@@ -82,6 +82,22 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
       await credits.locator('[data-game-build]').waitFor();
       await page.keyboard.press('Escape');
       await credits.waitFor({ state: 'hidden' });
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      const settings = page.getByRole('dialog', { name: 'Settings' });
+      await settings.waitFor();
+      for (let i = 0; i < 20; i++) {
+        await page.keyboard.press('Tab');
+        assert.ok(await settings.evaluate(el => el.contains(document.activeElement)));
+      }
+      await page.keyboard.press('Escape');
+      await settings.waitFor({ state: 'hidden' });
+      await page.getByRole('button', { name: 'Account', exact: true }).click();
+      const account = page.getByRole('dialog', { name: 'SIGN IN' });
+      await account.waitFor();
+      await page.keyboard.press('Shift+Tab');
+      assert.ok(await account.evaluate(el => el.contains(document.activeElement)));
+      await page.keyboard.press('Escape');
+      await account.waitFor({ state: 'hidden' });
     } finally {
       await page.close();
     }
@@ -180,6 +196,39 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
         await page.getByText(/CONNECTING MATRIX/).waitFor({ state: 'hidden' });
         await hit(button(/start game/i));
         await page.getByRole('region', { name: 'Game home' }).waitFor();
+        const settingsButton = button('Settings Panel');
+        await hit(settingsButton);
+        const settings = page.getByRole('dialog', { name: 'Settings' });
+        await settings.waitFor();
+        const recordsButton = settings.getByRole('button', { name: 'PLAYER STAT' });
+        await hit(recordsButton);
+        const records = page.getByRole('dialog', { name: 'Player records' });
+        await records.waitFor();
+        for (let i = 0; i < 4; i++) {
+          await page.keyboard.press('Tab');
+          assert.ok(await records.evaluate(el => el.contains(document.activeElement)));
+        }
+        await page.keyboard.press('Escape');
+        await records.waitFor({ state: 'hidden' });
+        await page.waitForFunction(() => document.querySelector('[aria-label="Settings"]')?.contains(document.activeElement));
+        if (mobile) {
+          await hit(settings.getByRole('button', { name: /customize mobile controls/i }));
+          const editor = page.getByRole('dialog', { name: 'Mobile control layout' });
+          await editor.waitFor();
+          await page.keyboard.press('Escape');
+          await editor.waitFor({ state: 'hidden' });
+        }
+        await page.keyboard.press('Escape');
+        await settings.waitFor({ state: 'hidden' });
+        assert.equal(await page.locator('[data-menu-feedback]').evaluate(el => el.inert), false);
+        await hit(settingsButton);
+        await hit(settings.getByRole('button', { name: /login reward/i }));
+        const login = page.getByRole('dialog', { name: '7-Day Login' });
+        await login.waitFor();
+        await page.keyboard.press('Tab');
+        assert.ok(await login.evaluate(el => el.contains(document.activeElement)));
+        await page.keyboard.press('Escape');
+        await login.waitFor({ state: 'hidden' });
         await hit(page.locator('#dash_screen_inventory'));
         await checkSelectedTab(page.locator('#inv_main_frame .menu-tab-rail button[aria-pressed="true"]').first());
         await hit(page.locator('#dash_screen_story'));

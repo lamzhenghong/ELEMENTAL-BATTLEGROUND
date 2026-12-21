@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { createPortal } from 'react-dom';
 import { useGameOverlay } from './ui/useGameOverlay';
+import { useTitleDialog } from './ui/useTitleDialog';
 import {
   BarChart2,
   CheckCircle2,
@@ -102,6 +103,7 @@ export default function InGameSettingsModal({
   onOpenMobileControlEditor,
 }: InGameSettingsModalProps) {
   useGameOverlay(open);
+  const dialog = useTitleDialog(open, onClose);
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -113,6 +115,7 @@ export default function InGameSettingsModal({
           onClick={onClose}
         >
           <motion.div
+            ref={dialog}
             initial={{ scale: 0.9, y: 20 }}
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.9, y: -20 }}

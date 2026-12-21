@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useGameOverlay } from './ui/useGameOverlay';
+import { useTitleDialog } from './ui/useTitleDialog';
 import { RotateCcw, Save, X } from 'lucide-react';
 import {
   DEFAULT_MOBILE_CONTROL_LAYOUT,
@@ -44,6 +45,7 @@ export default function MobileControlEditor({
   onSave,
 }: MobileControlEditorProps) {
   useGameOverlay(open);
+  const dialog = useTitleDialog(open, onCancel);
   const [metrics, setMetrics] = useState<MobileControlMetrics>(() => ({
     width: Math.max(1, window.innerWidth),
     height: Math.max(1, window.innerHeight),
@@ -94,7 +96,7 @@ export default function MobileControlEditor({
   };
 
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="Mobile control layout" className="mobile-layout-editor fixed inset-0 z-[20000] select-none overflow-hidden text-white touch-none">
+    <div ref={dialog} role="dialog" aria-modal="true" aria-label="Mobile control layout" className="mobile-layout-editor fixed inset-0 z-[20000] select-none overflow-hidden text-white touch-none">
       <div
         className="pointer-events-none absolute border border-dashed border-cyan-300/30"
         style={{

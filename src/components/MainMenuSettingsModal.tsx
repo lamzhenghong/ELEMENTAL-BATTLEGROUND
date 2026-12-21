@@ -4,6 +4,7 @@ import { UI_THEMES } from '../utils/uiThemes';
 
 import VersionBadge from './ui/VersionBadge';
 import SettingsPreview from './ui/SettingsPreview';
+import { useTitleDialog } from './ui/useTitleDialog';
 
 interface MainMenuSettingsModalProps {
   open: boolean;
@@ -46,13 +47,14 @@ export default function MainMenuSettingsModal({
   onSelectTheme,
   onOpenMobileControlEditor,
 }: MainMenuSettingsModalProps) {
+  const dialog = useTitleDialog(open, onClose);
   if (!open) return null;
 
   return (
     <div className="fixed inset-0 z-[10000] flex min-h-[100dvh] items-center justify-center bg-slate-950/90 p-3 backdrop-blur-md" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="main-menu-settings-title" className="game-settings max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-white/10 bg-[#07111f] shadow-2xl scrollbar-none">
+      <section ref={dialog} role="dialog" aria-modal="true" aria-labelledby="main-menu-settings-title" className="game-settings max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-white/10 bg-[#07111f] shadow-2xl scrollbar-none">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-white/10 bg-[#07111f]/95 px-4 py-4 backdrop-blur sm:px-6">
           <div className="flex flex-wrap items-center gap-3">
             <h2 id="main-menu-settings-title" className="text-base font-black uppercase tracking-wider text-white">Settings</h2>

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useGameOverlay } from './ui/useGameOverlay';
+import { useTitleDialog } from './ui/useTitleDialog';
 import { BarChart2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AetheriaAudioEngine } from '../utils/audio';
@@ -27,6 +28,7 @@ export default function PlayerStatsModal({
   onClose
 }: PlayerStatsModalProps) {
   useGameOverlay(open);
+  const dialog = useTitleDialog(open, onClose);
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -38,6 +40,7 @@ export default function PlayerStatsModal({
           onClick={onClose}
         >
           <motion.div
+            ref={dialog}
             initial={{ scale: 0.9, y: 20 }}
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.9, y: -20 }}

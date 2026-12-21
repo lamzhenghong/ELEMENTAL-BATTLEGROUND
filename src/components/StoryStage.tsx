@@ -6,6 +6,7 @@ import type { StoryBackgroundId } from '../data/story/types';
 import { Star, X, ShieldAlert, Swords } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useGameOverlay } from './ui/useGameOverlay';
+import { useTitleDialog } from './ui/useTitleDialog';
 import { getStoryPayout } from '../utils/storySettlement';
 import type { StoryProgress } from '../types';
 import StoryPayout from './StoryPayout';
@@ -33,10 +34,10 @@ export default function StoryStage({ stageId, storyChoices, progress, previousSt
   const recommendedLvl = isHardMode ? spec.recommendedLevel + 20 : spec.recommendedLevel;
   const payout = getStoryPayout(progress, stageId, isHardMode, storyChoices);
   useGameOverlay(true);
+  const dialog = useTitleDialog(true, onClose);
 
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={spec.name}
-      onKeyDown={event => { if (event.key === 'Escape') onClose(); }}
+    <div ref={dialog} role="dialog" aria-modal="true" aria-label={spec.name}
       className="stage-preview fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/80 p-2 backdrop-blur-md select-none sm:p-4">
       <motion.div 
         initial={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -155,7 +156,7 @@ export default function StoryStage({ stageId, storyChoices, progress, previousSt
 
         {/* Deploy Action */}
         <button
-          autoFocus onClick={() => onDeploy(stageId, isHardMode)}
+          onClick={() => onDeploy(stageId, isHardMode)}
           className="flex min-h-12 w-full shrink-0 touch-manipulation items-center justify-center gap-2 rounded-lg bg-indigo-600 p-3 text-xs font-black uppercase tracking-widest text-white shadow-lg shadow-indigo-950/50 transition-all hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 active:scale-98 sm:p-4"
         >
           <Swords className="w-4 h-4 text-white" />

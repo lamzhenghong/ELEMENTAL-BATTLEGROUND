@@ -130,6 +130,25 @@ test('real archive diagrams preserve models, fit mobile, and respect playback an
       assert.ok(bossFits, 'boss diagram layout fits viewport');
       if (outputDirectory) await page.screenshot({ path: join(outputDirectory, `${mobile ? 'mobile' : 'desktop'}-bosses-reduced.png`), fullPage: true });
       assert.deepEqual(errors, []);
+      // Older embedded browsers lack observation APIs. Keep every model visible
+      // and the mechanic steps interactive without running off-screen animation.
+      await page.addInitScript(() => {
+        Object.defineProperty(window, 'IntersectionObserver', { value: undefined });
+        Object.defineProperty(window, 'ResizeObserver', { value: undefined });
+      });
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await demos.first().getByRole('button', { name: /Next step/ }).waitFor();
+      const visibleModel = () => page.locator('canvas').first().evaluate((canvas: HTMLCanvasElement) => {
+        const ctx = canvas.getContext('2d')!;
+        const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        let lit = 0;
+        for (let i = 0; i < data.length; i += 4) if (Math.max(data[i], data[i + 1], data[i + 2]) > 100 && data[i + 3] > 0) lit++;
+        return lit > 50;
+      });
+      assert.ok(await visibleModel());
+      await page.getByRole('button', { name: 'Switch to Boss', exact: true }).click();
+      assert.ok(await visibleModel());
+      assert.deepEqual(errors, []);
       await page.close();
     }
   } finally {

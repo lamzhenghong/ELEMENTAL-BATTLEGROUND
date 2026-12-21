@@ -1,6 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useGameOverlay } from './ui/useGameOverlay';
+import { useTitleDialog } from './ui/useTitleDialog';
 import { X, Sparkles } from 'lucide-react';
 import { ElementType } from '../types';
 import { ELEMENTAL_REACTIONS } from '../data/elementalReactions';
@@ -14,11 +15,12 @@ interface ElementalReactionsModalProps {
 
 export default function ElementalReactionsModal({ isOpen, onClose }: ElementalReactionsModalProps) {
   useGameOverlay(isOpen);
+  const dialog = useTitleDialog(isOpen, onClose);
   if (!isOpen) return null;
 
   return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
-      <div 
+      <div ref={dialog}
         className="adventure-dialog reaction-reference relative w-full max-w-4xl border border-white/10 p-4 md:p-6 flex flex-col max-h-[calc(100dvh-24px)] overflow-hidden"
         id="reactions_cheat_sheet_modal_body" role="dialog" aria-modal="true" aria-label="Elemental Reactions"
       >

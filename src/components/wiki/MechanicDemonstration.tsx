@@ -110,17 +110,20 @@ export default function MechanicDemonstration({ demo, subject, enemyColor }: Pro
 
   useEffect(() => {
     const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const updateMotion = () => setReducedMotion(query.matches);
+    const hasVisibilityObserver = typeof IntersectionObserver !== 'undefined';
+    const updateMotion = () => setReducedMotion(query.matches || !hasVisibilityObserver);
     const updateVisibility = () => setPageVisible(!document.hidden);
     updateMotion();
     updateVisibility();
-    query.addEventListener('change', updateMotion);
+    if (query.addEventListener) query.addEventListener('change', updateMotion);
+    else query.addListener(updateMotion);
     document.addEventListener('visibilitychange', updateVisibility);
-    const observer = new IntersectionObserver(entries => setInView(entries.some(entry => entry.isIntersecting)), { threshold: 0.05 });
-    if (ref.current) observer.observe(ref.current);
+    const observer = hasVisibilityObserver ? new IntersectionObserver(entries => setInView(entries.some(entry => entry.isIntersecting)), { threshold: 0.05 }) : null;
+    if (ref.current) observer?.observe(ref.current);
     return () => {
-      observer.disconnect();
-      query.removeEventListener('change', updateMotion);
+      observer?.disconnect();
+      if (query.removeEventListener) query.removeEventListener('change', updateMotion);
+      else query.removeListener(updateMotion);
       document.removeEventListener('visibilitychange', updateVisibility);
     };
   }, []);

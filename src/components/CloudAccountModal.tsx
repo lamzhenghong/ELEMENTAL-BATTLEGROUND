@@ -4,6 +4,8 @@ import { ArrowLeft, AtSign, Cloud, Loader2, LockKeyhole, Mail, ShieldCheck, X } 
 import type { CloudAuthMode, CloudProfileStatus, CloudSyncStatus } from '../cloud/useCloudAccount';
 import { getSaveProblem, subscribeSaveProblem } from '../save/browserStorage';
 import { CopyValueButton } from './CopyValueButton';
+import { useGameOverlay } from './ui/useGameOverlay';
+import { useTitleDialog } from './ui/useTitleDialog';
 
 interface CloudAccountModalProps {
   isOpen: boolean;
@@ -93,6 +95,8 @@ export default function CloudAccountModal({
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const blocked = useSyncExternalStore(subscribeSaveProblem, getSaveProblem, getSaveProblem) !== null;
+  useGameOverlay(isOpen);
+  const dialog = useTitleDialog(isOpen, submitting ? undefined : onClose);
 
   useEffect(() => {
     setPassword('');
@@ -122,7 +126,7 @@ export default function CloudAccountModal({
 
   if (userEmail && mode === 'sign-in') {
     const accountModal = (
-      <div className="fixed inset-0 z-[10000] flex min-h-[100dvh] items-center justify-center bg-slate-950/92 p-3 backdrop-blur-md sm:p-6">
+      <div ref={dialog} tabIndex={-1} className="fixed inset-0 z-[10000] flex min-h-[100dvh] items-center justify-center bg-slate-950/92 p-3 backdrop-blur-md sm:p-6">
         <section role="dialog" aria-modal="true" aria-labelledby="cloud-account-signed-in-title" className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-xl border border-cyan-400/25 bg-[#07111f] shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
           <header className="flex items-center justify-between border-b border-white/10 px-4 py-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
@@ -191,6 +195,7 @@ export default function CloudAccountModal({
 
   const modal = (
     <div
+      ref={dialog} tabIndex={-1}
       className="fixed inset-0 z-[10000] flex min-h-[100dvh] items-center justify-center bg-slate-950/92 p-3 backdrop-blur-md sm:p-6"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !submitting) onClose();

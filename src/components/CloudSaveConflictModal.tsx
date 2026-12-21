@@ -1,6 +1,8 @@
 import { createPortal } from 'react-dom';
 import { Cloud, HardDrive, RefreshCw, ShieldAlert } from 'lucide-react';
 import type { CloudSaveConflict } from '../cloud/useCloudAccount';
+import { useGameOverlay } from './ui/useGameOverlay';
+import { useTitleDialog } from './ui/useTitleDialog';
 
 interface CloudSaveConflictModalProps {
   conflict: CloudSaveConflict | null;
@@ -15,6 +17,8 @@ export default function CloudSaveConflictModal({
   onUseCloud,
   onUseDevice
 }: CloudSaveConflictModalProps) {
+  useGameOverlay(Boolean(conflict));
+  const dialog = useTitleDialog(Boolean(conflict));
   if (!conflict || typeof document === 'undefined') return null;
 
   const cloudLevel = conflict.remote.bundle.saveState.playerLevel || 1;
@@ -24,6 +28,7 @@ export default function CloudSaveConflictModal({
   const modal = (
     <div className="fixed inset-0 z-[10001] flex min-h-[100dvh] items-center justify-center bg-slate-950/95 p-3 backdrop-blur-lg sm:p-6">
       <section
+        ref={dialog} tabIndex={-1} data-dialog-initial-focus
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="cloud-conflict-title"

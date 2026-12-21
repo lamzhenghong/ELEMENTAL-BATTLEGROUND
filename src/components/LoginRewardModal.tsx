@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useGameOverlay } from './ui/useGameOverlay';
+import { useTitleDialog } from './ui/useTitleDialog';
 import { X, Check, Lock, Gift, Sparkles, Star, Shield, Coins, Timer } from 'lucide-react';
 import { motion } from 'motion/react';
 import { AetheriaAudioEngine } from '../utils/audio';
@@ -24,6 +25,7 @@ export default function LoginRewardModal({
 }: LoginRewardModalProps) {
   const [timeLeft, setTimeLeft] = useState<string>('');
   useGameOverlay(isOpen);
+  const dialog = useTitleDialog(isOpen, onClose);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -123,6 +125,7 @@ export default function LoginRewardModal({
   return createPortal(
     <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
       <motion.div 
+        ref={dialog}
         initial={{ opacity: 0, scale: 0.95, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: -15 }}
