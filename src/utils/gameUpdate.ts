@@ -7,6 +7,13 @@ export type UpdateScreen = Extract<AppScreen, 'menu' | 'home'>;
 const handoffKey = 'eb:update';
 const intervalMs = 30_000;
 
+function readHandoff(raw: string | null): { build: string; screen: UpdateScreen } | null {
+  try {
+    const value = raw ? JSON.parse(raw) : null;
+    return value && typeof value.build === 'string' && (value.screen === 'home' || value.screen === 'menu') ? value : null;
+  } catch { return null; }
+}
+
 export function safeUpdateScreen(screen: AppScreen, status: CloudSyncStatus, blocked: boolean): UpdateScreen | null {
   if (blocked || (screen !== 'menu' && screen !== 'home')) return null;
   return status === 'synced' || status === 'guest' || status === 'unavailable' ? screen : null;
@@ -22,10 +29,10 @@ export function validRelease(value: unknown): value is Release {
 export function takeUpdateScreen(storage: Pick<Storage, 'getItem' | 'removeItem'>): UpdateScreen {
   const raw = storage.getItem(handoffKey);
   if (raw) {
-    const { build, screen } = JSON.parse(raw);
-    if (build === GAME_BUILD) {
+    const marker = readHandoff(raw);
+    if (!marker || marker.build === GAME_BUILD) {
       storage.removeItem(handoffKey);
-      if (screen === 'home') return 'home';
+      if (marker?.screen === 'home') return 'home';
     }
   }
   return 'menu';
@@ -34,7 +41,7 @@ export function takeUpdateScreen(storage: Pick<Storage, 'getItem' | 'removeItem'
 export function prepareUpdate(storage: Pick<Storage, 'getItem' | 'setItem'>, target: Release, screen: UpdateScreen): boolean {
   // A stale proxy response must not put a client in a refresh loop.
   const marker = storage.getItem(handoffKey);
-  if (marker && JSON.parse(marker).build === target.build) return false;
+  if (readHandoff(marker)?.build === target.build) return false;
   storage.setItem(handoffKey, JSON.stringify({ build: target.build, screen }));
   return true;
 }

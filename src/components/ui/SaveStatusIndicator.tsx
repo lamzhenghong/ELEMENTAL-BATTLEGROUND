@@ -4,6 +4,7 @@ import { Check, CloudCheck, CloudOff, HardDrive, LoaderCircle, TriangleAlert } f
 import type { CloudSyncStatus } from '../../cloud/useCloudAccount';
 import { getSaveIndicatorPresentation, localSaveTracker } from '../../save/localSaveFeedback';
 import { getSaveProblem, subscribeSaveProblem } from '../../save/browserStorage';
+import { deferMicrotask } from '../../utils/deferMicrotask';
 
 interface Props {
   cloudStatus: CloudSyncStatus;
@@ -13,7 +14,7 @@ interface Props {
 
 const subscribeAfterCommit = (listener: () => void) => {
   let connected = true;
-  const unsubscribe = localSaveTracker.subscribe(() => queueMicrotask(() => { if (connected) listener(); }));
+  const unsubscribe = localSaveTracker.subscribe(() => deferMicrotask(() => { if (connected) listener(); }));
   return () => { connected = false; unsubscribe(); };
 };
 

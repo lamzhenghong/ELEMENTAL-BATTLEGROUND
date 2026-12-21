@@ -116,6 +116,11 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
       const warning = page.getByRole('dialog', { name: /could not read your save/i });
       await warning.waitFor({ timeout: 25_000 });
       await warning.getByRole('button', { name: 'Continue unsaved' }).click();
+      const title = page.getByRole('button', { name: /start game/i });
+      await title.click();
+      await page.getByRole('region', { name: 'Game home' }).waitFor();
+      const login = page.getByRole('dialog', { name: '7-Day Login' });
+      if (await login.isVisible()) await login.getByRole('button', { name: 'Exit Login Rewards' }).click();
       await page.getByRole('button', { name: /reopen save warning/i }).click();
       await warning.waitFor();
       assert.equal(await page.evaluate(key => localStorage.getItem(key), LOCAL_GAME_SAVE_KEY), '{');

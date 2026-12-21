@@ -41,3 +41,14 @@ test('bad release responses never trigger a refresh', () => {
     assert.equal(validRelease(value), false);
   }
 });
+
+test('a damaged old session marker cannot permanently block future releases', () => {
+  const entries = new Map([['eb:update', '{'], ['player', 'untouched']]);
+  const storage = { getItem: (key: string) => entries.get(key) ?? null,
+    setItem: (key: string, value: string) => entries.set(key, value), removeItem: (key: string) => entries.delete(key) };
+  assert.ok(prepareUpdate(storage, GAME_RELEASE, 'home'));
+  assert.equal(takeUpdateScreen(storage), 'home');
+  entries.set('eb:update', 'null');
+  assert.equal(takeUpdateScreen(storage), 'menu');
+  assert.deepEqual([...entries], [['player', 'untouched']]);
+});

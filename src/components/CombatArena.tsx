@@ -66,6 +66,7 @@ import {
   WORLD_WIDTH
 } from './combat/canvasEffects';
 import { WeatherAtmosphere } from './combat/WeatherAtmosphere';
+import { deferMicrotask } from '../utils/deferMicrotask';
 import { getStageSpec, getStoryModifier, getStoryScene } from '../data/storyStages';
 import { getStoryArtwork } from '../data/story/artwork';
 import type { StoryChoiceSelections } from '../data/story';
@@ -1024,7 +1025,7 @@ export default function CombatArena({
     }
     if (impactSoundFlushScheduledRef.current) return;
     impactSoundFlushScheduledRef.current = true;
-    queueMicrotask(() => {
+    deferMicrotask(() => {
       impactSoundFlushScheduledRef.current = false;
       const pending = pendingImpactSoundRef.current;
       pendingImpactSoundRef.current = null;

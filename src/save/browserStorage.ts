@@ -5,6 +5,7 @@ import {
 import { isCloudSaveBundle, type CloudLocalMetadata, type CloudPullHistoryEntry } from '../cloud/cloudSaveModel';
 import type { SaveState } from '../types';
 import { normalizeLoadedSaveState } from './gameSave';
+import { deferMicrotask } from '../utils/deferMicrotask';
 import { writeTrackedLocalJson } from './localSaveFeedback';
 
 export type SaveProblem = 'unavailable' | 'corrupt' | 'changed' | 'full';
@@ -255,7 +256,7 @@ export const subscribeSaveProblem = (notify: () => void) => {
 export function reportSaveProblem(issue: SaveProblem) {
   if (problem && (problem !== 'full' || problem === issue)) return;
   problem = issue;
-  queueMicrotask(() => listeners.forEach(notify => notify()));
+  deferMicrotask(() => listeners.forEach(notify => notify()));
 }
 
 export function retryDeviceWrites() {
