@@ -1482,6 +1482,7 @@ export default function InventoryManager({
               <div className="flex flex-1 flex-col justify-start">
                 <WeaponForgePanel
                   weapon={selectedArmamentWeapon}
+                  mora={mora}
                   operation={forgeOperation?.item.kind === 'weapon' && forgeOperation.item.id === selectedArmamentWeapon.id ? forgeOperation : undefined}
                   operationVersion={forgeOperationVersion}
                   lowGraphics={lowGraphics}
@@ -1671,6 +1672,7 @@ export default function InventoryManager({
                   <div className="md:col-span-2">
                     <WeaponForgePanel
                       weapon={activeEquippedWeapon}
+                      mora={mora}
                       operation={forgeOperation?.item.kind === 'weapon' && forgeOperation.item.id === activeEquippedWeapon.id ? forgeOperation : undefined}
                       operationVersion={forgeOperationVersion}
                       lowGraphics={lowGraphics}
@@ -1968,7 +1970,7 @@ export default function InventoryManager({
             </button>
             {showForgeNotes && (
               <p id="forge-notes-panel" className="mt-3">
-                *Ascension uses Hero's Wit from Lv. 1-50 and Myconid Spore Catalyst from Lv. 50-80. Armament upgrades amplify weapon stats and passive potency every 5 levels.
+                *Ascension uses Hero's Wit from Lv. 1-50 and Myconid Spore Catalyst from Lv. 50-80. Armament upgrades increase ATK each level and the secondary stat every 5 levels.
               </p>
             )}
           </div>

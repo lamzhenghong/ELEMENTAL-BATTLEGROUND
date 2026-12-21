@@ -1144,6 +1144,11 @@ canvas {
   font-size: 11px;
 }
 
+.aether-preview-credit-list .release-badge {
+  display: inline-flex;
+  flex-wrap: wrap;
+}
+
 .aether-preview-modal__note {
   margin: 14px 0 0;
   border-left: 2px solid #45e7ff;
@@ -1179,6 +1184,26 @@ canvas {
 
 .aether-preview-modal__danger:hover {
   background: rgba(255, 89, 100, 0.18);
+}
+
+.aether-preview-modal__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.aether-preview-modal__cancel {
+  min-height: 56px;
+  border: 1px solid rgba(69, 231, 255, 0.32);
+  border-radius: 6px;
+  background: rgba(69, 231, 255, 0.07);
+  color: #dce8f5;
+  font: 900 11px/1 var(--font-mono);
+  cursor: pointer;
+}
+
+.aether-preview-modal__cancel:hover {
+  background: rgba(69, 231, 255, 0.15);
 }
 
 @keyframes aether-preview-modal-in {

@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { useTitleDialog } from './ui/useTitleDialog';
 
 interface MainMenuLeaveModalProps {
   open: boolean;
@@ -13,6 +14,7 @@ export default function MainMenuLeaveModal({
   onClose,
   onConfirm,
 }: MainMenuLeaveModalProps) {
+  const dialog = useTitleDialog(open, onClose);
   if (!open) return null;
 
   return (
@@ -23,6 +25,7 @@ export default function MainMenuLeaveModal({
       }}
     >
       <section
+        ref={dialog}
         className="aether-preview-modal__frame aether-preview-modal__frame--leave"
         role="dialog"
         aria-modal="true"
@@ -46,13 +49,10 @@ export default function MainMenuLeaveModal({
           {unsaved ? 'Progress is not saving. Keep this tab open to avoid losing your changes.'
             : 'End this session? You can return to the title screen at any time.'}
         </p>
-        <button
-          type="button"
-          className="aether-preview-modal__danger"
-          onClick={onConfirm}
-        >
-          LEAVE GAME
-        </button>
+        <div className="aether-preview-modal__actions">
+          <button type="button" className="aether-preview-modal__cancel" data-dialog-initial-focus onClick={onClose}>CANCEL</button>
+          <button type="button" className="aether-preview-modal__danger" onClick={onConfirm}>LEAVE GAME</button>
+        </div>
       </section>
     </div>
   );

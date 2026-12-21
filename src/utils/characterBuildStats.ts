@@ -9,6 +9,9 @@ export const nextWeaponLevel = (weapon: Weapon): Weapon => weapon.level >= 50
   ? weapon
   : { ...weapon, level: weapon.level + 1, baseAtk: weapon.baseAtk + 2 };
 
+const weaponRarityMultiplier = (weapon: Weapon) => weapon.rarity === 5 ? 3 : weapon.rarity === 4 ? 1.5 : 1;
+export const weaponAttackContribution = (weapon: Weapon) => Math.round((weapon.baseAtk + weapon.level * 2.5) * weaponRarityMultiplier(weapon));
+
 export const getUpgradedWeaponStats = (weapon: Weapon) => {
   const level = weapon.level || 1;
   const upgradeSteps = Math.floor(level / 5);
@@ -67,7 +70,7 @@ export const calculateCharacterBuildStats = ({
 
   const charMultiplier = character.rarity === 5 ? 3 : character.rarity === 4 ? 1.5 : 1;
   const weaponMultiplier = equippedWeapon
-    ? equippedWeapon.rarity === 5 ? 3 : equippedWeapon.rarity === 4 ? 1.5 : 1
+    ? weaponRarityMultiplier(equippedWeapon)
     : 1;
   const portraitBuffs = getAccumulatedPortraitBuffs(character.id, portraitLevel);
 
@@ -116,9 +119,7 @@ export const calculateCharacterBuildStats = ({
     (character.baseStats.atk + level * 3.8) * charMultiplier
   );
   const finalWeaponBaseAtk = equippedWeapon
-    ? Math.round(
-      (equippedWeapon.baseAtk + equippedWeapon.level * 2.5) * weaponMultiplier
-    )
+    ? weaponAttackContribution(equippedWeapon)
     : 10;
   const rawAtk = finalCharacterBaseAtk + finalWeaponBaseAtk;
   let atk = Math.round(rawAtk * (1 + weaponAtkPercent + artifactDmgPercent));

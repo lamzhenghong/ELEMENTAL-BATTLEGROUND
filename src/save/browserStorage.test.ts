@@ -344,6 +344,19 @@ test('legacy, current, and storage-denied loads produce distinct safe results', 
   assert.equal(readDeviceSave(disk).status, 'unavailable');
 });
 
+test('malformed equipment cannot silently replace a usable device save', () => {
+  const disk = memoryStorage();
+  for (const bad of [
+    { ...createInitialSaveState(), inventoryWeapons: [{ id: 'broken' }] },
+    { ...createInitialSaveState(), inventoryArtifacts: [{ id: 'broken', name: 'Broken', rarity: 5, slot: 'unknown', set: 'Guardian' }] },
+  ]) {
+    const raw = JSON.stringify(bad);
+    disk.setItem(SAVE, raw);
+    assert.equal(readDeviceSave(disk).status, 'corrupt');
+    assert.equal(disk.getItem(SAVE), raw);
+  }
+});
+
 test('a retry saves only the latest pending version after quota recovery', () => {
   const disk = memoryStorage();
   const store = createProgressStorage(disk, () => {});

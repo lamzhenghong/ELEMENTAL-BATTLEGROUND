@@ -161,8 +161,8 @@ assert.doesNotMatch(heroHeader, /ATTUNEMENT|PROFESSIONAL/, 'Selected hero metada
 
 assert.match(source, />\s*Weapon\s*</, 'Forge must use the compact Weapon heading');
 assert.doesNotMatch(source, /Equip Armaments Slot/, 'Forge must remove the verbose weapon heading');
-assert.match(weaponPanelSource, /Refinement S\{refinement\}/, 'Forge must use the compact Refinement label');
-assert.doesNotMatch(source, /Refinement Stage/, 'Forge must remove the verbose refinement label');
+assert.match(weaponPanelSource, /Bonus stat \+\{bonusGain\}%/, 'Forge must label the actual secondary stat scaling');
+assert.doesNotMatch(weaponPanelSource, /Passive potency/, 'Forge must not advertise unimplemented passive scaling');
 
 const fusionDetailsButton = getButton(
   'Fusion Details disclosure',

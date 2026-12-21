@@ -121,6 +121,17 @@ export function isGameSaveCandidate(value: unknown): value is Partial<SaveState>
     const items = value[key];
     if (key in value && (!Array.isArray(items) || !items.every(item => record(item) && typeof item.id === 'string'))) return false;
   }
+  // The inventory and combat views consume these fields directly. Reject a
+  // malformed present item rather than normalize and overwrite its raw save.
+  if (Array.isArray(value.inventoryWeapons) && value.inventoryWeapons.some(weapon =>
+    typeof weapon.name !== 'string' || typeof weapon.statBonus !== 'string' ||
+    !Number.isFinite(weapon.baseAtk) || !Number.isFinite(weapon.level) ||
+    ![3, 4, 5].includes(weapon.rarity) ||
+    !['Sword', 'Claymore', 'Bow', 'Catalyst', 'Polearm'].includes(weapon.weaponType))) return false;
+  if (Array.isArray(value.inventoryArtifacts) && value.inventoryArtifacts.some(artifact =>
+    typeof artifact.name !== 'string' || ![3, 4, 5].includes(artifact.rarity) ||
+    !['helmet', 'hands', 'leg', 'shoe'].includes(artifact.slot) ||
+    !['Vanguard', 'Guardian', 'Celestial', 'Chrono'].includes(artifact.set))) return false;
   for (const key of ['stats', 'characterLevels', 'characterHp', 'characterPortraits', 'characterEquippedWeapon', 'characterEquippedArtifacts', 'storyProgress']) {
     if (key in value && !record(value[key])) return false;
   }

@@ -59,6 +59,31 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
   const browser = await chromium.launch({ headless: true, channel: process.env.BROWSER_CHANNEL });
   t.after(() => browser.close());
+  await t.test('title confirmation keeps focus on safe actions and restores the menu', async () => {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, reducedMotion: 'reduce' });
+    try {
+      await page.goto(origin, { waitUntil: 'domcontentloaded' });
+      const exit = page.getByRole('button', { name: 'Exit', exact: true });
+      await exit.click({ timeout: 25000 });
+      const dialog = page.getByRole('dialog', { name: 'LEAVE GAME?' });
+      await dialog.waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement.textContent), 'CANCEL');
+      for (let i = 0; i < 6; i++) {
+        await page.keyboard.press('Tab');
+        assert.equal(await dialog.evaluate(el => el.contains(document.activeElement)), true);
+      }
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+      assert.equal(await exit.evaluate(el => el === document.activeElement), true);
+      await page.getByRole('button', { name: 'Credits', exact: true }).click();
+      const credits = page.getByRole('dialog', { name: 'ELEMENTAL BATTLEGROUND' });
+      await credits.locator('[data-game-build]').waitFor();
+      await page.keyboard.press('Escape');
+      await credits.waitFor({ state: 'hidden' });
+    } finally {
+      await page.close();
+    }
+  });
   await t.test('embedded browser with missing dialog and microtask APIs keeps the original save accessible', async () => {
     const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
     try {

@@ -1,4 +1,6 @@
 import { X } from 'lucide-react';
+import { useTitleDialog } from './ui/useTitleDialog';
+import VersionBadge from './ui/VersionBadge';
 
 interface MainMenuCreditsModalProps {
   open: boolean;
@@ -9,6 +11,7 @@ export default function MainMenuCreditsModal({
   open,
   onClose,
 }: MainMenuCreditsModalProps) {
+  const dialog = useTitleDialog(open, onClose);
   if (!open) return null;
 
   return (
@@ -19,6 +22,7 @@ export default function MainMenuCreditsModal({
       }}
     >
       <section
+        ref={dialog}
         className="aether-preview-modal__frame"
         role="dialog"
         aria-modal="true"
@@ -49,12 +53,8 @@ export default function MainMenuCreditsModal({
           <div><span>PROJECT</span><strong>Elemental Battleground</strong></div>
           <div><span>STUDIO</span><strong>Aetheria Development</strong></div>
           <div><span>DESIGN DIRECTION</span><strong>lamzhenghong</strong></div>
-          <div><span>BUILD</span><strong>Live Game Client</strong></div>
+          <div><span>BUILD</span><strong><VersionBadge /></strong></div>
         </div>
-
-        <p className="aether-preview-modal__note">
-          The creator credit is intentionally treated as the visual focus of the project.
-        </p>
       </section>
     </div>
   );

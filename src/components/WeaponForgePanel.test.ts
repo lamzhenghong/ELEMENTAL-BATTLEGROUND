@@ -14,8 +14,9 @@ const weapon: Weapon = {
   level: 25,
 };
 
-const renderPanel = (currentWeapon: Weapon) => renderToStaticMarkup(createElement(WeaponForgePanel, {
+const renderPanel = (currentWeapon: Weapon, mora = 100000) => renderToStaticMarkup(createElement(WeaponForgePanel, {
   weapon: currentWeapon,
+  mora,
   lowGraphics: true,
   operationVersion: 0,
   onUpgrade: () => false,
@@ -30,8 +31,10 @@ assert.match(markup, /Level 25/);
 assert.match(markup, /Level 26/);
 assert.match(markup, /5,000 Mora/);
 assert.match(markup, /Passive/);
-assert.match(markup, /Refinement/);
-assert.match(markup, /S6/);
+assert.match(markup, /Bonus stat \+60%/);
+assert.match(markup, /Equipped ATK/);
+assert.match(markup, />932</);
+assert.doesNotMatch(markup, /Passive potency/);
 assert.match(markup, /Upgrade to Lv\. 26/);
 assert.match(markup, /aria-label="Upgrade Solar Wind Bow to level 26"/);
 
@@ -39,5 +42,8 @@ const maxedMarkup = renderPanel({ ...weapon, level: 50 });
 assert.match(maxedMarkup, /Max Level/);
 assert.match(maxedMarkup, /aria-label="Solar Wind Bow is at maximum level"/);
 assert.match(maxedMarkup, /disabled=""/);
+const unaffordable = renderPanel(weapon, 4999);
+assert.match(unaffordable, /Not enough Mora/);
+assert.match(unaffordable, /disabled=""/);
 
 console.log('weapon forge panel rendering ok');

@@ -1,11 +1,12 @@
 import { Coins, Hammer, Sparkles, Star } from 'lucide-react';
 import type { Weapon } from '../types';
-import { getUpgradedWeaponStats, nextWeaponLevel } from '../utils/characterBuildStats';
+import { getUpgradedWeaponStats, nextWeaponLevel, weaponAttackContribution } from '../utils/characterBuildStats';
 import type { ForgeOperationEvent, ForgeVisualItem } from '../utils/forgePresentation';
 import ForgeFocusStage from './ForgeFocusStage';
 
 interface WeaponForgePanelProps {
   weapon: Weapon;
+  mora: number;
   operation?: ForgeOperationEvent;
   operationVersion: number;
   lowGraphics: boolean;
@@ -20,6 +21,7 @@ const rarityLabel: Record<Weapon['rarity'], string> = {
 
 export function WeaponForgePanel({
   weapon,
+  mora,
   operation,
   operationVersion,
   lowGraphics,
@@ -30,7 +32,8 @@ export function WeaponForgePanel({
   const nextLevel = Math.min(50, weapon.level + 1);
   const upgradeCost = weapon.level * 200;
   const preview = isMaxed ? null : getUpgradedWeaponStats(nextWeaponLevel(weapon));
-  const refinement = Math.floor(Math.min(weapon.level, 49) / 5) + 1;
+  const affordable = mora >= upgradeCost;
+  const bonusGain = stats.upgradeSteps * 12;
   const levelProgress = Math.min(100, Math.max(0, (weapon.level / 50) * 100));
   const visualItem: ForgeVisualItem = {
     kind: 'weapon',
@@ -87,6 +90,7 @@ export function WeaponForgePanel({
             <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">Base ATK</span>
             <strong className="mt-1 block break-words font-mono text-base text-amber-300">{stats.calcBaseAtk}</strong>
             {preview && <span className="forge-gain">Lv. {nextLevel} &rarr; {preview.calcBaseAtk} (+{preview.calcBaseAtk - stats.calcBaseAtk})</span>}
+            <p className="mt-2 text-xs text-slate-400">Equipped ATK: <b className="text-slate-100">{weaponAttackContribution(weapon)}</b>{preview && ` → ${weaponAttackContribution(nextWeaponLevel(weapon))}`}</p>
           </div>
           <div className="min-w-0 rounded-lg border border-white/10 bg-black/35 p-3">
             <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">Bonus Stat</span>
@@ -101,10 +105,10 @@ export function WeaponForgePanel({
             <span className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-indigo-300">
               <Sparkles className="h-3.5 w-3.5" /> Passive
             </span>
-            <span className="text-[10px] font-black uppercase tracking-wider text-amber-300">Refinement S{refinement}</span>
+            <span className="text-[10px] font-black uppercase tracking-wider text-amber-300">Bonus stat +{bonusGain}%</span>
           </div>
           <p className="mt-3 break-words text-xs leading-5 text-slate-300">{stats.calcFeatureDesc}</p>
-          <p className="mt-2 text-[10px] font-bold uppercase tracking-wider text-emerald-300">Passive potency +{(refinement - 1) * 8}%</p>
+          <p className="mt-2 text-xs text-slate-400">Weapon levels increase ATK and the bonus stat. Passive effects retain their listed values.</p>
         </div>
 
         <div className="mt-auto grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
@@ -117,17 +121,17 @@ export function WeaponForgePanel({
           </div>
           <button
             type="button"
-            disabled={isMaxed}
+            disabled={isMaxed || !affordable}
             aria-label={isMaxed ? `${weapon.name} is at maximum level` : `Upgrade ${weapon.name} to level ${nextLevel}`}
             onClick={() => onUpgrade(weapon.id)}
             className={`inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border px-5 py-3 text-xs font-black uppercase tracking-widest transition-all sm:w-auto ${
-              isMaxed
+              isMaxed || !affordable
                 ? 'cursor-not-allowed border-slate-700 bg-slate-800 text-slate-500'
                 : 'cursor-pointer border-indigo-400/35 bg-indigo-500 text-white shadow-[0_0_18px_rgba(99,102,241,0.22)] hover:bg-indigo-400 active:scale-[0.98]'
             }`}
           >
             <Hammer className="h-4 w-4" />
-            {isMaxed ? 'Maxed' : `Upgrade to Lv. ${nextLevel}`}
+            {isMaxed ? 'Maxed' : !affordable ? 'Not enough Mora' : `Upgrade to Lv. ${nextLevel}`}
           </button>
         </div>
       </div>
