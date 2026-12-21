@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
+import { Coins, Gem, Sword, Shield, BookOpen, Package, Sparkles, Users, Award } from 'lucide-react';
 import {
   createRewardPulseController,
   getRewardRevealTarget,
@@ -51,6 +52,11 @@ const rewardColors: Record<RewardRevealEvent['kind'], string> = {
   skin: '#f472b6',
   character: '#fbbf24',
   progression: '#67e8f9',
+};
+
+const rewardIcons = {
+  mora: Coins, gems: Gem, weapon: Sword, artifact: Shield,
+  material: BookOpen, item: Package, skin: Sparkles, character: Users, progression: Award,
 };
 
 const getViewportCenter = (): RevealPoint => ({
@@ -153,6 +159,7 @@ export function RewardRevealLayer({ events, onComplete, lowGraphics }: RewardRev
   const layer = (
     <div className="pointer-events-none fixed inset-0 z-[90] overflow-hidden" aria-hidden="true">
       {visibleReveals.map((reveal) => {
+        const Icon = rewardIcons[reveal.event.kind];
         const xDistance = reveal.destination.x - reveal.source.x;
         const yDistance = reveal.destination.y - reveal.source.y;
         const curve = Math.min(180, Math.max(56, Math.abs(xDistance) * 0.25));
@@ -166,7 +173,7 @@ export function RewardRevealLayer({ events, onComplete, lowGraphics }: RewardRev
 
         return (
           <motion.div
-            className="pointer-events-none fixed flex items-center gap-1.5 rounded-full border border-white/30 bg-slate-950/90 px-2.5 py-1 text-[11px] font-bold text-white shadow-lg"
+            className="pointer-events-none fixed"
             data-reward-reveal={reveal.event.kind}
             initial={reducedMotion ? { opacity: 0, scale: 0.88 } : { opacity: 1, scale: 0.88, x: 0, y: 0 }}
             animate={reducedMotion
@@ -184,11 +191,10 @@ export function RewardRevealLayer({ events, onComplete, lowGraphics }: RewardRev
             onAnimationComplete={() => completeReveal(reveal)}
             style={style}
           >
-            <span
-              className="h-2 w-2 rounded-full"
-              style={{ backgroundColor: rewardColors[reveal.event.kind], boxShadow: lowGraphics ? undefined : '0 0 10px var(--reward-reveal-color)' }}
-            />
-            <span>+{reveal.event.quantity} {rewardLabels[reveal.event.kind]}</span>
+            <span className="reward-flight-label" data-simple={lowGraphics || reducedMotion}>
+              <Icon size={15} aria-hidden="true" />
+              <span>+{reveal.event.quantity.toLocaleString()} <small>{rewardLabels[reveal.event.kind]}</small></span>
+            </span>
           </motion.div>
         );
       })}

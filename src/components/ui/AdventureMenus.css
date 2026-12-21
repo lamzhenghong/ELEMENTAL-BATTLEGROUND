@@ -167,6 +167,24 @@
 .offer-content { display: grid; justify-items: center; text-align: center; gap: 6px; }
 .offer-icon { width: 56px; height: 56px; padding: 10px; display: grid; place-items: center; color: var(--tier); border-radius: 7px; background: #0a1322; border: 1px solid #b7c9f126; }
 .offer-icon svg { width: 100%; height: 100%; }
+.offer-display {
+  position: relative; isolation: isolate; width: 100%; min-height: 98px;
+  display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 5px;
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--tier) 12%, transparent), transparent 73%);
+}
+.offer-display::before {
+  content: ""; position: absolute; z-index: -1; width: 78px; aspect-ratio: 1;
+  border: 1px solid color-mix(in srgb, var(--tier) 45%, transparent); transform: rotate(45deg);
+}
+.offer-display .offer-icon { border-color: color-mix(in srgb, var(--tier) 48%, transparent); }
+.offer-skin-sample, .offer-quantity {
+  font: 800 13px/1.35 var(--font-mono); color: var(--tier); font-variant-numeric: tabular-nums;
+  padding: 2px 7px; background: #08101d; border: 1px solid color-mix(in srgb, var(--tier) 25%, transparent);
+}
+.offer[data-skin="Ice"] .offer-skin-sample { color: #b9f2ff; text-shadow: 0 0 6px #58cafa; }
+.offer[data-skin="Void"] .offer-skin-sample { color: #dfc8ff; text-shadow: 1px 1px #452477, 0 0 6px #a855f7; }
+.offer[data-skin="Celestial"] .offer-skin-sample { color: #ffe9a3; text-shadow: 0 0 6px #f6c744; }
+.offer[data-sold="true"] .offer-display { filter: saturate(.55); }
 .offer-content h4 { font: 700 15px/1.2 var(--font-display); color: #f4f6ff; overflow-wrap: anywhere; }
 .offer-content p { font-size: 12px; line-height: 1.4; color: #b4c3d5; }
 .offer > div:last-child { margin-top: auto; }
@@ -198,6 +216,8 @@
   .roster-tile, .offer { padding: 10px; }
   .offer-content h4 { font-size: 14px; }
   .offer-icon { width: 42px; height: 42px; padding: 7px; }
+  .offer-display { min-height: 76px; }
+  .offer-display::before { width: 56px; }
   .quests-sheet .quest-completion-card { padding: 10px; }
   .quests-sheet .menu-tab-rail button { min-height: 44px; font-size: 11px; }
   :is(.forge-sheet, .wiki-sheet) .section-mast { padding-block: 8px; }

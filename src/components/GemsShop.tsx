@@ -403,7 +403,7 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
           return (
             <div 
               key={item.id} 
-              data-rarity={item.rarity} data-sold={Boolean(isPurchased || isOwnedSkin)}
+              data-rarity={item.rarity} data-sold={Boolean(isPurchased || isOwnedSkin)} data-offer-type={item.type} data-skin={item.skinId}
               className={`offer border flex flex-col justify-between  transition-all relative ${
                 isPurchased || isOwnedSkin
                   ? 'bg-black/25 border-white/5 opacity-55' 
@@ -416,7 +416,11 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
                 <span>{item.type === 'artifact' ? item.artifactSlot : item.type}</span>
               </div>
               <div className="offer-content">
-                <div className="offer-icon" aria-hidden="true">{iconElement}</div>
+                <div className="offer-display" aria-hidden="true">
+                  <div className="offer-icon">{iconElement}</div>
+                  {item.type === 'skin' && <span className="offer-skin-sample">{DAMAGE_SKINS.find(skin => skin.id === item.skinId)?.display}</span>}
+                  {item.type === 'material' && <span className="offer-quantity">×{item.materialCount}</span>}
+                </div>
                 <h4>{item.name}</h4>
                 <p>{item.description}</p>
               </div>
@@ -425,7 +429,7 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
               <div className="space-y-3 pt-2 border-t border-white/5">
                 <div className="flex items-center justify-center gap-1 font-mono">
                   <Gem size={14} className="text-sky-300" />
-                  <span className="text-xs font-black text-slate-200">{item.price.toLocaleString()}</span>
+                  <span className={`text-sm font-black ${canAfford || isPurchased || isOwnedSkin ? 'text-slate-200' : 'text-rose-300'}`}>{item.price.toLocaleString()}</span>
                   <span className="text-[8px] font-black text-slate-500 uppercase tracking-wider pl-0.5">Gems</span>
                 </div>
 
