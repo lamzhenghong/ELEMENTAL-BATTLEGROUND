@@ -354,6 +354,7 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
                 exit={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.98 }}
                 transition={{ duration: reducedMotion ? 0 : 0.2 }}
                 data-quest-id={q.id}
+                data-quest-group={q.group}
                 data-quest-state={claimed ? 'claimed' : 'active'}
               data-ready={q.completed && !claimed}
                 className="quest-completion-card p-5 bg-black/40 rounded-xl border border-white/5 flex flex-col gap-4 relative overflow-hidden group hover:border-white/10 transition-colors"
@@ -411,7 +412,7 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
 
                 {/* Progress bar info */}
                 <div className="flex items-center gap-4 text-xs font-mono text-slate-400">
-                  <div className="bg-slate-950 rounded-full flex-1 h-2.5 overflow-hidden border border-white/5">
+                  <div className="quest-progress-track flex-1 h-2.5 overflow-hidden border border-white/5" role="progressbar" aria-label={q.name} aria-valuemin={0} aria-valuemax={Math.max(1, q.targetValue)} aria-valuenow={Math.max(0, Math.min(q.currentValue, q.targetValue))}>
                     <div
                       data-quest-progress
                       className="bg-gradient-to-r from-emerald-500 to-emerald-400 h-full shadow-[0_0_10px_rgba(52,211,153,0.5)] transition-all duration-350"
@@ -430,7 +431,6 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
                     <span className="text-sky-400 font-black flex items-center gap-1 bg-sky-950/20 border border-sky-500/10 px-2.5 py-1 rounded font-mono">
                       <Sparkles className="w-3 h-3" /> +{q.rewardTokens}G
                     </span>
-                    <span className="text-slate-400 font-bold">•</span>
                     <span className="text-amber-400 font-black flex items-center gap-1 bg-amber-950/20 border border-amber-500/10 px-2.5 py-1 rounded font-mono">
                       <Coins className="w-3 h-3" /> +{q.rewardMora.toLocaleString()} Mora
                     </span>

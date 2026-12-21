@@ -3,6 +3,28 @@
   transition: border-color 220ms ease, background-color 220ms ease, box-shadow 220ms ease;
 }
 
+.quest-completion-card {
+  --quest-ink: #83edcd;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--quest-ink) 5%, #090f1b), #080e18 66%);
+  border-left: 3px solid color-mix(in srgb, var(--quest-ink) 55%, #182235);
+}
+.quest-completion-card[data-quest-group="weekly"] { --quest-ink: #b8a7ff; }
+.quest-completion-card[data-quest-group="normal"] { --quest-ink: #ffc185; }
+.quest-completion-card[data-ready="true"] {
+  border-left-color: #ffce68;
+  background: linear-gradient(110deg, #241d15, #080e18 69%);
+}
+.quest-completion-card h3 { letter-spacing: 0; line-height: 1.25; }
+.quest-progress-track { background: #030811; border-radius: 3px; min-width: 24px; }
+.quest-completion-card [data-quest-progress] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--quest-ink) 44%, #182235), var(--quest-ink));
+  box-shadow: none;
+}
+.quest-completion-card[data-ready="true"] [data-quest-progress] { background: #ffce68; }
+.quest-completion-rewards > span:not(:first-child) { padding: 6px 9px; border-radius: 4px; }
+.quest-completion-reward-row > button { min-height: 44px; letter-spacing: 0; }
+.quest-completion-reward-row > span { color: #a0b4cd; letter-spacing: 0; }
+
 .quest-completion-card[data-quest-state="claimed"] {
   border-color: rgb(52 211 153 / 30%);
   background-color: rgb(6 40 32 / 48%);
