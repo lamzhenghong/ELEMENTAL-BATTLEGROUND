@@ -3,6 +3,7 @@ import type { UiThemeId } from '../types';
 import { UI_THEMES } from '../utils/uiThemes';
 
 import VersionBadge from './ui/VersionBadge';
+import SettingsPreview from './ui/SettingsPreview';
 
 interface MainMenuSettingsModalProps {
   open: boolean;
@@ -51,7 +52,7 @@ export default function MainMenuSettingsModal({
     <div className="fixed inset-0 z-[10000] flex min-h-[100dvh] items-center justify-center bg-slate-950/90 p-3 backdrop-blur-md" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="main-menu-settings-title" className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-white/10 bg-[#07111f] shadow-2xl scrollbar-none">
+      <section role="dialog" aria-modal="true" aria-labelledby="main-menu-settings-title" className="game-settings max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-white/10 bg-[#07111f] shadow-2xl scrollbar-none">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-white/10 bg-[#07111f]/95 px-4 py-4 backdrop-blur sm:px-6">
           <div className="flex flex-wrap items-center gap-3">
             <h2 id="main-menu-settings-title" className="text-base font-black uppercase tracking-wider text-white">Settings</h2>
@@ -63,6 +64,7 @@ export default function MainMenuSettingsModal({
         </header>
 
         <div className="space-y-5 p-4 sm:p-6">
+          <SettingsPreview themeId={activeThemeId} intensity={motionIntensity} shake={screenShakeEnabled} />
           <div className="space-y-4 rounded-lg border border-white/10 bg-black/25 p-4">
             <label className="block">
               <span className="flex justify-between text-[10px] font-black uppercase tracking-wider text-slate-300"><b>BGM Volume</b><b>{bgmVolume}%</b></span>
@@ -125,6 +127,7 @@ export default function MainMenuSettingsModal({
                     key={theme.id}
                     type="button"
                     disabled={!unlocked}
+                    aria-pressed={active}
                     onClick={() => onSelectTheme(theme.id)}
                     className="flex min-h-12 items-center justify-between rounded-lg border bg-slate-950/80 px-3 text-left disabled:cursor-not-allowed disabled:opacity-45"
                     style={{ borderColor: active ? theme.accent : 'rgba(255,255,255,0.1)' }}

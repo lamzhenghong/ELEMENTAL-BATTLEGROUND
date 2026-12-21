@@ -19,6 +19,7 @@ import {
   type UiThemeDefinition
 } from '../utils/uiThemes';
 import { UsernameSettingsPanel } from './UsernameSettingsPanel';
+import SettingsPreview from './ui/SettingsPreview';
 import VersionBadge from './ui/VersionBadge';
 
 type CloudAccountController = ReturnType<typeof useCloudAccount>;
@@ -112,7 +113,7 @@ export default function InGameSettingsModal({
             initial={{ scale: 0.9, y: 20 }}
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.9, y: -20 }}
-            className={`max-w-md w-full border rounded-2xl shadow-2xl relative flex flex-col ${activeUiTheme.panelClass}`}
+            className={`game-settings max-w-lg w-full border rounded-2xl shadow-2xl relative flex flex-col ${activeUiTheme.panelClass}`}
             style={{ maxHeight: '90dvh' }}
             role="dialog" aria-modal="true" aria-label="Settings"
             onClick={(event) => event.stopPropagation()}
@@ -134,6 +135,7 @@ export default function InGameSettingsModal({
             </div>
 
             <div className="overflow-y-auto flex-1 px-6 py-4 space-y-5 font-sans">
+              <SettingsPreview themeId={activeUiThemeId} intensity={motionIntensity} shake={screenShakeEnabled} />
               <div className="bg-slate-950 p-4 rounded-xl border border-white/5 space-y-3">
                 <span className={`text-[9px] font-mono tracking-wider uppercase font-black block ${activeUiTheme.textClass}`}>Player records</span>
                 <button
@@ -152,6 +154,7 @@ export default function InGameSettingsModal({
                 <div className="flex justify-between items-center border-b border-white/5 pb-3">
                   <span className="text-[11px] text-slate-300 uppercase font-bold">Sound effects</span>
                   <button
+                    aria-pressed={!muteSfx}
                     onClick={onToggleMuteSfx}
                     className={`p-1.5 px-3 rounded text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer ${
                       !muteSfx ? 'bg-indigo-600 text-white shadow-md' : 'bg-slate-800 text-slate-500 border border-white/5'
@@ -190,6 +193,7 @@ export default function InGameSettingsModal({
                   </div>
                   <input
                     type="range"
+                    aria-label="BGM Volume"
                     min="0"
                     max="100"
                     value={bgmVolume}
@@ -206,6 +210,7 @@ export default function InGameSettingsModal({
                   </div>
                   <input
                     type="range"
+                    aria-label="SFX Volume"
                     min="0"
                     max="100"
                     value={sfxVolume}
@@ -222,6 +227,7 @@ export default function InGameSettingsModal({
                 <div className="flex justify-between items-center border-b border-white/5 pb-3">
                   <span className="text-[11px] text-slate-300 uppercase font-bold">Developer Cheats</span>
                   <button
+                    aria-pressed={devCheatsEnabled}
                     onClick={onToggleDevCheats}
                     className={`p-1.5 px-3 rounded text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
                       devCheatsEnabled ? activeUiTheme.settingsButtonClass : 'bg-slate-800 text-slate-500 border border-white/5'
@@ -263,6 +269,7 @@ export default function InGameSettingsModal({
                         <button
                           key={theme.id}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => onSelectUiTheme(theme.id)}
                           className={`min-h-16 rounded-lg border p-2 text-left transition-all active:scale-95 cursor-pointer relative overflow-hidden ${
                             active
@@ -303,6 +310,7 @@ export default function InGameSettingsModal({
                 <div className="flex justify-between items-center border-b border-white/5 pb-3">
                   <span className="text-[11px] text-slate-300 uppercase font-bold">Screen Shake</span>
                   <button
+                    aria-pressed={screenShakeEnabled} aria-label="Screen shake"
                     onClick={onToggleScreenShake}
                     className={`p-1.5 px-3 rounded text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
                       screenShakeEnabled ? activeUiTheme.settingsButtonClass : 'bg-slate-800 text-slate-500 border border-white/5'
@@ -319,6 +327,7 @@ export default function InGameSettingsModal({
                   </div>
                   <button
                     type="button"
+                    aria-pressed={hapticsEnabled} aria-label="Combat haptics"
                     onClick={onToggleHaptics}
                     className={`p-1.5 px-3 rounded text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
                       hapticsEnabled ? activeUiTheme.settingsButtonClass : 'bg-slate-800 text-slate-500 border border-white/5'
@@ -334,6 +343,7 @@ export default function InGameSettingsModal({
                     <span className="text-[9px] text-slate-500">Skips Burst and Special Ultimate cinematic overlays.</span>
                   </div>
                   <button
+                    aria-pressed={disableGameplayCutscenes} aria-label="Disable gameplay cutscenes"
                     onClick={onToggleGameplayCutscenes}
                     className={`p-1.5 px-3 rounded text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
                       disableGameplayCutscenes ? activeUiTheme.settingsButtonClass : 'bg-slate-800 text-slate-500 border border-white/5'

@@ -1,6 +1,6 @@
 import { Coins, Hammer, Sparkles, Star } from 'lucide-react';
 import type { Weapon } from '../types';
-import { getUpgradedWeaponStats } from '../utils/characterBuildStats';
+import { getUpgradedWeaponStats, nextWeaponLevel } from '../utils/characterBuildStats';
 import type { ForgeOperationEvent, ForgeVisualItem } from '../utils/forgePresentation';
 import ForgeFocusStage from './ForgeFocusStage';
 
@@ -29,6 +29,7 @@ export function WeaponForgePanel({
   const isMaxed = weapon.level >= 50;
   const nextLevel = Math.min(50, weapon.level + 1);
   const upgradeCost = weapon.level * 200;
+  const preview = isMaxed ? null : getUpgradedWeaponStats(nextWeaponLevel(weapon));
   const refinement = Math.floor(Math.min(weapon.level, 49) / 5) + 1;
   const levelProgress = Math.min(100, Math.max(0, (weapon.level / 50) * 100));
   const visualItem: ForgeVisualItem = {
@@ -85,10 +86,13 @@ export function WeaponForgePanel({
           <div className="min-w-0 rounded-lg border border-white/10 bg-black/35 p-3">
             <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">Base ATK</span>
             <strong className="mt-1 block break-words font-mono text-base text-amber-300">{stats.calcBaseAtk}</strong>
+            {preview && <span className="forge-gain">Lv. {nextLevel} &rarr; {preview.calcBaseAtk} (+{preview.calcBaseAtk - stats.calcBaseAtk})</span>}
           </div>
           <div className="min-w-0 rounded-lg border border-white/10 bg-black/35 p-3">
             <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">Bonus Stat</span>
             <strong className="mt-1 block break-words font-mono text-sm text-emerald-300">{stats.calcStatBonus}</strong>
+            {preview && preview.calcStatBonus !== stats.calcStatBonus &&
+              <span className="forge-gain">Lv. {nextLevel} &rarr; {preview.calcStatBonus}</span>}
           </div>
         </div>
 

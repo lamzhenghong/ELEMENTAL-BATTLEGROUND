@@ -33,6 +33,7 @@ import CloudSaveConflictModal from './components/CloudSaveConflictModal';
 import SavedTeamBuilds from './components/SavedTeamBuilds';
 import PortraitEffectFrame from './components/PortraitEffectFrame';
 import ElementSigil from './components/ElementSigil';
+import { getUpgradedWeaponStats, nextWeaponLevel } from './utils/characterBuildStats';
 import InGameSettingsModal from './components/InGameSettingsModal';
 import MobileControlEditor from './components/MobileControlEditor';
 import PlayerStatsModal from './components/PlayerStatsModal';
@@ -1282,14 +1283,16 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
     }
 
     const previousLevel = weapon.level;
-    const nextLevel = previousLevel + 1;
+    const upgraded = nextWeaponLevel(weapon);
+    const nextLevel = upgraded.level;
+    const nextStats = getUpgradedWeaponStats(upgraded);
     const visualItem: ForgeVisualItem = {
       kind: 'weapon',
       id: weapon.id,
       name: weapon.name,
       rarity: weapon.rarity,
       level: nextLevel,
-      primaryStat: `Base ATK ${weapon.baseAtk + 2} | ${weapon.statBonus}`,
+      primaryStat: `Base ATK ${nextStats.calcBaseAtk} | ${nextStats.calcStatBonus}`,
       weaponType: weapon.weaponType,
     };
 
@@ -1299,16 +1302,7 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
         return prev;
       }
 
-      const updatedWeapons = prev.inventoryWeapons.map(w => {
-        if (w.id === weaponId) {
-          return {
-            ...w,
-            level: w.level + 1,
-            baseAtk: w.baseAtk + 2
-          };
-        }
-        return w;
-      });
+      const updatedWeapons = prev.inventoryWeapons.map(w => w.id === weaponId ? nextWeaponLevel(w) : w);
 
       return syncWeaponQuests({
         ...prev,
@@ -1319,7 +1313,7 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
 
     showInGameAlert(
       `${weapon.name} · Lv. ${nextLevel}`,
-      `Base ATK ${weapon.baseAtk} → ${weapon.baseAtk + 2}`,
+      `Base ATK ${getUpgradedWeaponStats(weapon).calcBaseAtk} → ${nextStats.calcBaseAtk}`,
       "success"
     );
     AetheriaAudioEngine.playSlash();
@@ -2949,6 +2943,7 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
 
                     }))}
                   readyQuestCount={saveState.activeQuests.filter(quest => quest.completed).length}
+                  bestWave={saveState.stats.highScoreWave}
                   unlockedPortraits={saveState.characterPortraits || {}}
                   isDungeonLocked={isDungeonLocked}
                   isWishLocked={isWishLocked}

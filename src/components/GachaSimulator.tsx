@@ -9,6 +9,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { useGameOverlay } from './ui/useGameOverlay';
 import ElementSigil from './ElementSigil';
 import './gacha/SummonReveal.css';
+import { getCharacterBg } from '../data/heroArtwork';
 import { PLAYABLE_CHARACTERS } from '../data/characters';
 import { WEAPONS_DATABASE } from '../data/weapons';
 import { ElementType, Weapon } from '../types';
@@ -389,6 +390,14 @@ export default function GachaSimulator({
     return () => window.clearTimeout(timer);
   }, [animationPhase, maxRarityInPull, finishReveal]);
 
+  // Prefer a new hero on equal rarity without rearranging the actual pulls.
+  const featured = animationPhase === 'showcase'
+    ? currentPullResults.reduce<PullResult | undefined>((best, item) => {
+        const rank = (r: PullResult) => r.rarity * 4 + Number(r.isCharacter) * 2 + Number(r.isNew);
+        return !best || rank(item) > rank(best) ? item : best;
+      }, undefined)
+    : undefined;
+  const featuredHero = featured?.isCharacter ? PLAYABLE_CHARACTERS.find(c => c.id === featured.id) : undefined;
   return (
     <div className="menu-sheet summon-sheet bg-[#0b0f19]/85 border border-white/10 rounded-xl overflow-hidden p-5 relative flex flex-col h-full shadow-[0_10px_40px_rgba(0,0,0,0.6)] backdrop-blur-md min-h-[600px]" id="gacha_main_container">
       
@@ -402,10 +411,14 @@ export default function GachaSimulator({
           data-reward-source="summon-results" data-rarity={maxRarityInPull}
           onKeyDown={event => { if (event.key === 'Escape') setAnimationPhase('none'); }}>
           <div className="summon-reveal__content">
-            <header>
-              <Sparkles aria-hidden="true" />
-              <h3 id="summon-heading">Summon Results</h3>
-              <span><Sparkles aria-hidden="true" /> {aetherGems.toLocaleString()} Gems</span>
+            <header className="summon-intro">
+              {featuredHero && <img alt="" src={getCharacterBg(featuredHero.id, featuredHero.element)} />}
+              <div>
+                <h3 id="summon-heading">Summon Results</h3>
+                <strong>{featured?.name}</strong>
+                <small>{maxRarityInPull} Star / {featuredHero ? featuredHero.title : 'Armament'}</small>
+              </div>
+              <span><Gem aria-hidden="true" /> {aetherGems.toLocaleString()} Gems</span>
             </header>
             <div className="summon-reveal__grid" data-single={currentPullResults.length === 1}>
               {currentPullResults.map((item, i) => {
@@ -418,6 +431,7 @@ export default function GachaSimulator({
                   : `+${getDuplicateWeaponMoraRefund(item.rarity).toLocaleString()} Mora`;
                 return (
                   <motion.button type="button" key={i} className="summon-card" data-rarity={item.rarity}
+                      data-featured={item === featured || undefined}
                     disabled={!canInspect} title={canInspect ? `View ${item.name} in the Wiki` : item.name}
                     aria-label={`${item.name}, ${item.rarity} stars, ${outcome}${canInspect ? '. View in Wiki' : ''}`}
                     initial={reducedMotion ? false : { opacity: 0, y: 12 }}
@@ -428,6 +442,7 @@ export default function GachaSimulator({
                       if (item.isCharacter) onNavigateToWikiChar?.(item.id);
                       else onNavigateToWikiWeapon?.(item.name);
                     }}>
+                      {hero && <img className="summon-portrait" alt="" src={getCharacterBg(hero.id, hero.element)} />}
                     <span className="summon-card__stars" aria-hidden="true">
                       {Array.from({ length: item.rarity }, (_, s) => <Star key={s} fill="currentColor" />)}
                     </span>

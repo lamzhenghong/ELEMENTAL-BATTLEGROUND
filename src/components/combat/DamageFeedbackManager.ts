@@ -69,7 +69,7 @@ const isVisible = (
   && y >= cameraY - margin / zoom
   && y <= cameraY + height / zoom + margin / zoom;
 
-const drawImpact = (ctx: CanvasRenderingContext2D, impact: ImpactPoolEntry, x: number, y: number): void => {
+const drawImpact = (ctx: CanvasRenderingContext2D, impact: ImpactPoolEntry, x: number, y: number, crowded: boolean): void => {
   const progress = Math.min(1, impact.ageMs / impact.lifetimeMs);
   const alpha = 1 - progress;
   const strength = Math.max(0.75, Math.min(1.45, impact.strength));
@@ -79,26 +79,36 @@ const drawImpact = (ctx: CanvasRenderingContext2D, impact: ImpactPoolEntry, x: n
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
-  ctx.globalAlpha = alpha;
+  ctx.globalAlpha = alpha * (crowded && !impact.critical ? .66 : 1);
   ctx.strokeStyle = impact.color;
   ctx.fillStyle = impact.color;
   ctx.lineCap = 'round';
   ctx.lineWidth = impact.critical ? 3 : 2;
   ctx.shadowColor = impact.color;
-  ctx.shadowBlur = impact.critical ? 10 : 5;
+  ctx.shadowBlur = !crowded && impact.critical ? 5 : 0;
+  // A short contact point anchors the directional marks to the actual hit.
+  if (progress < .45 && (!crowded || impact.critical)) {
+    ctx.beginPath();
+    ctx.arc(0, 0, (impact.critical ? 5 : 3) * (1 - progress), 0, 2 * Math.PI);
+    ctx.fill();
+  }
 
   if (impact.shape === 'slash') {
     ctx.beginPath();
-    ctx.arc(0, 0, size, -0.85, 0.85);
+    ctx.arc(-size * .68, 0, size * .85, -1 + progress * .85, 1);
+    ctx.lineWidth = (impact.critical ? 4 : 2.8) * (1 - progress * .7);
     ctx.stroke();
   } else if (impact.shape === 'radial') {
-    for (let i = 0; i < 6; i += 1) {
-      const spoke = (Math.PI * 2 * i) / 6;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(spoke) * size * 0.24, Math.sin(spoke) * size * 0.24);
-      ctx.lineTo(Math.cos(spoke) * size, Math.sin(spoke) * size);
-      ctx.stroke();
+    ctx.beginPath();
+    const spokes = crowded ? 4 : 6;
+    for (let i = 0; i < spokes; i += 1) {
+      const angle = (Math.PI * 2 * i) / spokes;
+      const dx = Math.cos(angle) * size, dy = Math.sin(angle) * size;
+      const inner = .2 + progress * .65;
+      ctx.moveTo(dx * inner, dy * inner);
+      ctx.lineTo(dx, dy);
     }
+    ctx.stroke();
   } else if (impact.shape === 'pierce') {
     ctx.beginPath();
     ctx.moveTo(-size * 0.85, 0);
@@ -118,13 +128,13 @@ const drawImpact = (ctx: CanvasRenderingContext2D, impact: ImpactPoolEntry, x: n
     ctx.lineTo(-size * 0.18, 0);
     ctx.stroke();
   } else if (impact.shape === 'magic') {
+    ctx.beginPath();
     for (let i = 0; i < 4; i += 1) {
       const spark = (Math.PI * 2 * i) / 4 + progress * 0.4;
-      ctx.beginPath();
       ctx.moveTo(Math.cos(spark) * size * 0.25, Math.sin(spark) * size * 0.25);
       ctx.lineTo(Math.cos(spark) * size, Math.sin(spark) * size);
-      ctx.stroke();
     }
+    ctx.stroke();
     ctx.beginPath();
     ctx.arc(0, 0, size * 0.42, 0, Math.PI * 2);
     ctx.stroke();
@@ -183,6 +193,7 @@ export class DamageFeedbackManager {
     height: number,
     zoom = 1,
   ): void {
+    const crowded = this.activeCount > Math.min(8, this.impacts.length / 2);
     for (const impact of this.impacts) {
       if (!impact.active) continue;
       impact.ageMs += deltaMs;
@@ -191,7 +202,7 @@ export class DamageFeedbackManager {
         continue;
       }
       if (isVisible(impact.x, impact.y, cameraX, cameraY, width, height, zoom)) {
-        drawImpact(ctx, impact, (impact.x - cameraX) * zoom, (impact.y - cameraY) * zoom);
+        drawImpact(ctx, impact, (impact.x - cameraX) * zoom, (impact.y - cameraY) * zoom, crowded);
       }
     }
 

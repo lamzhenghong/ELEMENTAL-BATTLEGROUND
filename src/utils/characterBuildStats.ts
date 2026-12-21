@@ -4,6 +4,10 @@ import type { Artifact, ArtifactSet, PlayableCharacter, Weapon } from '../types'
 import { getAccumulatedPortraitBuffs } from './portraits';
 import { getWeaponSecondaryStats, resolveWeaponEffect } from './weaponEffects';
 
+export const nextWeaponLevel = (weapon: Weapon): Weapon => weapon.level >= 50
+  ? weapon
+  : { ...weapon, level: weapon.level + 1, baseAtk: weapon.baseAtk + 2 };
+
 export const getUpgradedWeaponStats = (weapon: Weapon) => {
   const level = weapon.level || 1;
   const upgradeSteps = Math.floor(level / 5);

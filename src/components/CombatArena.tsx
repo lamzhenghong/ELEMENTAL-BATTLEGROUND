@@ -573,6 +573,7 @@ export default function CombatArena({
   const [bossHp, setBossHp] = useState<number | null>(null);
   const [bossMaxHp, setBossMaxHp] = useState<number>(25000);
   const [bossName, setBossName] = useState<string>('');
+  const [bossArrival, setBossArrival] = useState<ReturnType<typeof getBossIdentityForEnemy> | null>(null);
   const [isArtifactGrindMode, setIsArtifactGrindMode] = useState<boolean>(false);
   const [droppedArtifacts, setDroppedArtifacts] = useState<Artifact[]>([]);
   const waveReceipt = useCombatResource(emptyWaveReceipt);
@@ -1891,12 +1892,13 @@ export default function CombatArena({
     const spawnedBoss = enemiesRef.current.find(enemy => enemy.type === 'Boss');
     if (spawnedBoss) {
       const bossIdentity = getBossIdentityForEnemy(spawnedBoss.name, spawnedBoss.bossType);
+      setBossArrival(bossIdentity);
       cameraDirectorRef.current.triggerBossIntro(
         spawnedBoss.x,
         spawnedBoss.y,
         getBossFramingRadius(spawnedBoss.radius, bossIdentity.visualKind),
       );
-    }
+    } else setBossArrival(null);
     shardsRef.current = [];
     particlesRef.current = [];
     bossProjectilesRef.current = [];
@@ -6040,6 +6042,12 @@ export default function CombatArena({
 
   const bossHpPct = bossHp !== null ? bossHp / bossMaxHp : null;
   const bossPhase = getBossPhase(bossHpPct ?? 1);
+  const showArrival = battleStarted && countdownValue === null && !!bossHp;
+  useEffect(() => {
+    if (!bossArrival || !showArrival || isPaused) return;
+    const timer = window.setTimeout(() => setBossArrival(null), 2150);
+    return () => window.clearTimeout(timer);
+  }, [showArrival, bossArrival, isPaused]);
   const bossHpPanelClass = bossHpPct !== null && bossHpPct <= 0.10
     ? 'border-red-400 shadow-[0_0_28px_rgba(239,68,68,0.4)]'
     : bossHpPct !== null && bossHpPct <= 0.25
@@ -6347,7 +6355,15 @@ export default function CombatArena({
 
         <div className="battle-vitals">
           {bossHp !== null && bossHp > 0 && battleStarted && (
-            <div className="battle-boss" data-phase={bossPhase}>
+              <div className="battle-boss" data-phase={bossPhase}
+                style={{ '--boss-ink': bossArrival?.color, '--boss-light': bossArrival?.secondaryColor } as React.CSSProperties}>
+                {bossArrival && showArrival && (
+                  <div className="boss-arrival" key={bossArrival.id} data-motion={motionIntensity > 0}
+                    style={{ animationPlayState: isPaused ? 'paused' : 'running' }}>
+                    <ElementSigil element={bossArrival.element} className="size-4 shrink-0" />
+                    <strong>{bossArrival.skillName}</strong>
+                  </div>
+                )}
               <div className={`bg-black/85 border p-3 rounded-lg flex flex-col gap-1.5 backdrop-blur-md ${bossHpPanelClass}`}>
                 <div className="flex justify-between items-center text-[10px]">
                   <span className="font-extrabold text-red-400 tracking-wider uppercase font-display flex items-center gap-1.5">

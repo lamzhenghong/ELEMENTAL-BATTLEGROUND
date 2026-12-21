@@ -6,6 +6,7 @@ import './components/ui/MenuPolish.css';
 import './components/ui/AdventureMenus.css';
 import './components/combat/CombatHud.css';
 import './components/combat/BattleCinematic.css';
+import './components/ui/ReleasePolish.css';
 import { GAME_BUILD, GAME_VERSION } from './config/gameVersion';
 import { getInitialScreen } from './utils/gameUpdate';
 

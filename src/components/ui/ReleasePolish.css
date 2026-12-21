@@ -1,0 +1,107 @@
+/* Equipment inspection: the item retains its own rarity regardless of UI theme. */
+[data-forge-focus-stage] {
+  background: radial-gradient(ellipse at 50% 36%, color-mix(in srgb, var(--forge-rarity) 15%, transparent), transparent 66%);
+}
+.forge-dial {
+  position: absolute;
+  width: min(90%, 156px);
+  aspect-ratio: 1;
+  color: var(--forge-rarity);
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  outline: 1px solid color-mix(in srgb, currentColor 38%, transparent);
+  outline-offset: -8px;
+}
+.forge-dial::after {
+  content: ""; position: absolute; inset: 14%; border: 1px solid currentColor;
+  opacity: .38; transform: rotate(45deg);
+}
+.forge-dial span {
+  position: absolute; top: 50%; left: 50%; width: 8px; height: 8px;
+  background: currentColor; transform: translate(-50%, -50%) rotate(45deg);
+}
+.forge-dial span:first-child { top: 0; }
+.forge-dial span:nth-child(2) { left: 0; }
+.forge-dial span:nth-child(3) { left: 100%; }
+.forge-dial span:last-child { top: 100%; }
+.forge-emblem { background: #08101eee; border-color: currentColor; }
+.forge-verdict, .forge-gain { font: 700 12px/1.4 var(--font-mono, monospace); }
+.forge-verdict { color: var(--forge-rarity); min-height: 18px; }
+.forge-gain { display: block; color: #83f1cd; margin-top: 5px; overflow-wrap: anywhere; }
+.forge-action-shell h3 { letter-spacing: 0; }
+.forge-weapon-panel .forge-action-shell .text-slate-500 { color: #a6bad3; }
+@media (max-width: 639px) { .forge-dial { width: min(86%, 130px); } }
+
+/* Shared preferences and player-triggered motion sample. */
+.game-settings { border-radius: 8px; color: #e3edfa; }
+.game-settings :is(button, select) { min-height: 44px; }
+.game-settings input[type="range"] {
+  appearance: auto; height: 32px; margin-block: 0; background: transparent; cursor: pointer;
+}
+.game-settings small, .game-settings .text-slate-500 { color: #a9bed6; font-size: 11px; letter-spacing: 0; }
+.game-settings button:focus-visible, .game-settings input:focus-visible { outline: 2px solid #ffe198; outline-offset: 1px; }
+.settings-sample {
+  isolation: isolate; position: relative; overflow: hidden; min-height: 98px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 16px; border-radius: 6px; border: 1px solid var(--sample-ink);
+}
+.settings-sample::before, .settings-sample img {
+  position:absolute; inset:0; width:100%; height:100%; object-fit: cover; z-index:-2;
+}
+.settings-sample::before {
+  content:""; z-index:-1; background:linear-gradient(92deg,#030916f5 10%,#040913ad 46%,#04091333 75%);
+}
+.settings-sample strong, .settings-sample button { display:flex; align-items:center; gap:6px; font-weight:800; }
+.settings-sample strong { color:var(--sample-ink); }
+.settings-sample span { font: bold 11px/1.4 var(--font-mono, monospace); }
+.settings-sample button {
+  padding: 0 12px; border-radius:4px; background:#06111df5; color:var(--sample-ink);
+  border:1px solid; font-size:12px;
+}
+.settings-sample button:disabled { color:#92a0b1; cursor:default; }
+@media (max-height: 500px) {
+  .game-settings { max-height: calc(100dvh - 24px); }
+  .game-settings > :first-child { padding: 5px 12px; }
+  .game-settings > :nth-child(2) { padding: 10px; }
+  .settings-sample { min-height: 62px; padding: 8px 12px; }
+}
+@keyframes sampleCamera {
+  0%, 100% { transform: scale(1.03); }
+  30% { transform: scale(calc(var(--sample-scale) + .03)); }
+  36% { transform: translateX(var(--sample-kick)) scale(calc(var(--sample-scale) + .03)); }
+  43% { transform: translateX(calc(-1 * var(--sample-kick))) scale(calc(var(--sample-scale) + .03)); }
+  55% { transform: scale(calc(var(--sample-scale) + .03)); }
+}
+.settings-sample img { transform: scale(1.03); }
+.settings-sample img[data-play=true] { animation: sampleCamera .72s ease-out; }
+
+/* The entrance sits outside the HP meter and never takes pointer input. */
+.battle-boss { position:relative; }
+.boss-arrival {
+  position:absolute; top:100%; left:0; width:100%; min-height:32px;
+  display:flex; align-items:center; justify-content:center; gap:6px;
+  font: 700 13px/1.15 var(--font-mono, monospace);
+  color: #f7f7fa; text-align:center; text-shadow: 0 1px 3px #000;
+  background:linear-gradient(90deg, transparent, #060c19ed 15% 85%, transparent);
+  padding: 4px 8px; border-bottom: 1px solid var(--boss-ink);
+  animation: bossStamp 2.15s both;
+}
+.boss-arrival::before, .boss-arrival::after {
+  content:''; height:1px; width:10%; background:var(--boss-light);
+}
+.battle-boss:has(.boss-arrival) + .battle-shields { margin-top: 35px; }
+.battle-stage[data-touch=true] .boss-arrival { min-height: 23px; font-size: 10px; }
+.battle-stage[data-touch=true] .boss-arrival::before,
+.battle-stage[data-touch=true] .boss-arrival::after { display:none; }
+@keyframes bossStamp { 0%, 100% { opacity:0; } 12%, 80% { opacity:1; } }
+@media (prefers-reduced-motion: reduce) {
+  .battle-stage .boss-arrival { animation: none; }
+}
+@keyframes bossEngrave { from { clip-path: inset(0 44%); } to { clip-path: inset(0); } }
+@keyframes forgeTurn { from { transform: rotate(-80deg) scale(.83); } to { transform: rotate(0); } }
+@keyframes forgeImprint { 0%,100% { transform: scale(1); } 55% { transform: scale(.9); } 75% { transform: scale(1.1); } }
+@media (prefers-reduced-motion: no-preference) {
+  .boss-arrival[data-motion=true] { animation: bossStamp 2.15s both, bossEngrave .32s ease-out; }
+  [data-forge-operation]:is([data-forge-operation=upgrade],[data-forge-operation=fusion]):not([data-reduced-motion]) .forge-emblem { animation:forgeImprint .65s ease; }
+  [data-low-graphics=false]:is([data-forge-operation=upgrade],[data-forge-operation=fusion]):not([data-reduced-motion]) .forge-dial { animation:forgeTurn .65s ease-out; }
+}

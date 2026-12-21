@@ -2,6 +2,8 @@ import { ArrowRight, Compass, Hammer, Landmark, Lock, Plus, Sparkles, Star, Swor
 import { getStageSpec } from '../data/storyStages';
 import { getCampaignResume } from '../utils/campaignResume';
 import ElementSigil from './ElementSigil';
+import HeroPortrait from './ui/HeroPortrait';
+import { PLAYABLE_CHARACTERS } from '../data/characters';
 import './GameHome.css';
 import homeBg from '../../assets/home_bg.jpg';
 import type { ElementType, StoryProgress } from '../types';
@@ -20,6 +22,7 @@ interface GameHomeProps {
   partyMembers: GameHomePartyMember[];
   storyProgress?: StoryProgress;
   readyQuestCount: number;
+  bestWave: number;
   unlockedPortraits: Record<string, number>;
   isDungeonLocked: boolean;
   isWishLocked: boolean;
@@ -37,6 +40,7 @@ const GameHome = ({
   partyMembers,
   storyProgress,
   readyQuestCount,
+  bestWave,
   unlockedPortraits,
   isDungeonLocked,
   isWishLocked,
@@ -49,6 +53,7 @@ const GameHome = ({
   onQuest,
 }: GameHomeProps) => {
   const route = getCampaignResume(storyProgress?.completedStages);
+  const lead = PLAYABLE_CHARACTERS.find(hero => hero.id === partyMembers[0]?.id);
   const stage = getStageSpec(route.stageId, storyProgress?.storyChoices);
   const stars = route.stages.reduce((total, item) => total + (storyProgress?.starRatings[item.id] ?? 0), 0);
   const actions = [
@@ -95,21 +100,27 @@ const GameHome = ({
           <span className="flex items-center justify-between gap-3 border-b border-white/15 pb-2 text-[11px] uppercase font-bold text-slate-200">
             Current party <span className="text-cyan-200 font-mono">{partyMembers.length}/4</span>
           </span>
-          {partyMembers.map(member => (
-            <div key={member.id} className="flex items-center gap-2 text-xs" title={member.name}>
+          {partyMembers.map((member, index) => {
+            const hero = index === 0 ? lead : PLAYABLE_CHARACTERS.find(c => c.id === member.id);
+            return (
+            <div key={member.id} className="home-member flex items-center gap-2 text-xs" title={member.name}>
               <PortraitEffectFrame
                 characterId={member.id}
                 element={member.element}
                 unlockedPortraits={unlockedPortraits}
                 className="journey-home__sigil grid place-items-center shrink-0 rounded-full border border-white/20 bg-black/75"
               >
-                <ElementSigil element={member.element} className="size-5" />
+                {hero && <HeroPortrait hero={hero} />}
                 <span className="sr-only">{member.name}</span>
               </PortraitEffectFrame>
-              <span className="min-w-0 truncate font-bold">{member.name.split(' ')[0]}</span>
+              <span className="min-w-0 truncate font-bold">
+                {index === 0 && <small className="home-lead">Party lead</small>}
+                {member.name.split(' ')[0]}
+              </span>
+              <ElementSigil element={member.element} className="size-4 shrink-0" />
               <span className="ml-auto shrink-0 font-mono text-slate-300">Lv.{member.level}</span>
             </div>
-          ))}
+          );})}
           {partyMembers.length < 4 && <span className="inline-flex items-center gap-2 text-xs text-cyan-200 font-bold"><Plus className="size-4"/> Add hero</span>}
         </button>
       </div>
@@ -121,6 +132,9 @@ const GameHome = ({
             <Icon className={`shrink-0 ${lockedAt ? 'text-slate-400' : color}`} />
             <span className={`min-w-0 font-black uppercase leading-tight ${lockedAt ? 'text-slate-300' : 'text-slate-50'}`}>
               {label}
+              {label === 'Party Setup' && <small>{partyMembers.length}/4 heroes</small>}
+              {label === 'Combat Arena' && <small>Best wave {bestWave || '-'}</small>}
+              {label === 'Forge and Ascension' && lead && <small>{lead.name.split(' ')[0]} / Lv.{partyMembers[0].level}</small>}
               {lockedAt && <span className="mt-1 flex items-center gap-1 text-[11px] normal-case text-slate-300 font-medium"><Lock className="size-3" /> Lv. {lockedAt}</span>}
               {label === 'Quest Log' && readyQuestCount > 0 && (
                 <span className="mt-1 block text-[11px] font-bold normal-case text-amber-200">{readyQuestCount} ready to claim</span>

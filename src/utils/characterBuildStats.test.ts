@@ -3,7 +3,7 @@ import type { Artifact, PlayableCharacter, Weapon } from '../types';
 import { PLAYABLE_CHARACTERS } from '../data/characters';
 import {
   calculateCharacterBuildStats,
-  getUpgradedWeaponStats
+  getUpgradedWeaponStats, nextWeaponLevel
 } from './characterBuildStats';
 
 const character: PlayableCharacter = {
@@ -59,6 +59,11 @@ const weapon: Weapon = {
 };
 
 assert.equal(getUpgradedWeaponStats(weapon).calcBaseAtk, 125);
+const starter = { ...weapon, level: 1, baseAtk: 18 };
+assert.equal(getUpgradedWeaponStats(starter).calcBaseAtk, 21);
+assert.equal(getUpgradedWeaponStats(nextWeaponLevel(starter)).calcBaseAtk, 25);
+assert.equal(starter.level, 1);
+assert.equal(nextWeaponLevel({ ...starter, level: 50 }).baseAtk, 18);
 assert.equal(getUpgradedWeaponStats(weapon).calcStatBonus, 'Crit Rate +12.4%');
 
 const celestialArtifacts: Artifact[] = [

@@ -135,18 +135,10 @@ export function ForgeFocusStage({
     >
       <span className="sr-only" aria-live="polite">{operationLabel}</span>
 
-      <div className="relative flex min-h-36 items-center justify-center sm:min-h-44" aria-hidden="true">
-        <div
-          className="absolute h-32 w-32 rounded-full border-2 sm:h-40 sm:w-40"
-          style={{
-            borderColor: rarityColor,
-            boxShadow: lowGraphics ? undefined : `0 0 24px ${rarityColor}44`,
-          }}
-        />
-        <div
-          className="absolute h-20 w-40 border-b border-white/20 sm:h-24 sm:w-48"
-          style={{ borderColor: rarityColor }}
-        />
+      <div className="forge-astrolabe relative flex min-h-36 items-center justify-center sm:min-h-44" aria-hidden="true">
+        <div className="forge-dial">
+          <span /><span /><span /><span />
+        </div>
 
         {showAnimation && operation?.operation === 'upgrade' && (
           <motion.div
@@ -195,7 +187,7 @@ export function ForgeFocusStage({
         )}
 
         <div
-          className="relative flex h-20 w-20 items-center justify-center rounded-full border border-white/35 bg-slate-950/70 sm:h-24 sm:w-24"
+          className="forge-emblem relative flex h-20 w-20 items-center justify-center rounded-full border border-white/35 bg-slate-950/70 sm:h-24 sm:w-24"
           style={{ color: rarityColor, boxShadow: reducedMotion ? `0 0 18px ${rarityColor}55` : undefined }}
         >
           <ForgeSilhouetteMark item={item} />
@@ -212,12 +204,12 @@ export function ForgeFocusStage({
           <span aria-hidden="true">/</span>
           <span className="break-words">{item.primaryStat}</span>
         </div>
-        {operation?.operation === 'upgrade' && (
-          <p className="text-[10px] font-black uppercase tracking-widest text-slate-200">Level {operation.previousLevel} to {operation.nextLevel}</p>
-        )}
-        {operation && reducedMotion && operation.operation !== 'failure' && (
-          <p className="text-[10px] font-black uppercase tracking-widest" style={{ color: rarityColor }}>Forge result ready</p>
-        )}
+        <div className="forge-verdict">
+          {operation?.operation === 'upgrade' && <>Level {operation.previousLevel} to {operation.nextLevel}</>}
+          {operation?.operation === 'fusion' && <>Fusion complete / {item.rarity} stars</>}
+          {operation && reducedMotion && operation.operation !== 'failure' && <span className="sr-only">Forge result ready</span>}
+          {!operation && <span aria-label={item.rarity + ' stars'}>{'\u2605'.repeat(item.rarity)}</span>}
+        </div>
       </div>
     </section>
   );
