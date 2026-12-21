@@ -17,7 +17,7 @@ assert.match(arena, /critical-health-character/);
 assert.match(arena, /getCriticalHealthBlinkAlpha/);
 assert.match(arena, /getReadableDamageTextSize/);
 assert.match(arena, /const count = isCrit \? 1 : 0/);
-assert.match(arena, /maxAllowedParticles = isMobile \? 40 : 100/);
+assert.match(arena, /advanceCanvasEffects\(particlesRef\.current, ctx, effectFrames, isMobile \? 40 : 100\)/);
 assert.match(css, /@keyframes critical-health-character-blink/);
 assert.match(css, /@keyframes critical-health-vignette-pulse/);
 assert.match(css, /prefers-reduced-motion:[\s\S]*critical-health-character[\s\S]*critical-health-vignette/);

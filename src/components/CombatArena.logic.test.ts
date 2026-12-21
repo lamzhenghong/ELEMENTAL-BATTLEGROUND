@@ -32,7 +32,8 @@ const logic = source.slice(0, lastHandler.end) + `
     setStoryVictory, setDungeonVictory, setCountdownValue, isGameOver, setIsGameOver,
     partyEffectsRef, portraitCombatRef, shieldWeight, weatherRef, characterDeathsRef,
     waveClearMessage, waveDrops,
-    specialUltimateEffectsRef, storyVictory, dungeonVictory, sessionContext });
+    specialUltimateEffectsRef, storyVictory, dungeonVictory, sessionContext,
+    triggerPerfectDodge, resetCombatPolishState, perfectDodgeFlash, perfectDodgeCooldownRef });
   return null;
 }`;
 const js = ts.transpileModule(logic, { compilerOptions: {
@@ -40,6 +41,10 @@ const js = ts.transpileModule(logic, { compilerOptions: {
 } }).outputText;
 
 interface ArenaState {
+  triggerPerfectDodge: () => boolean;
+  resetCombatPolishState: (weather?: boolean) => void;
+  perfectDodgeFlash: boolean;
+  perfectDodgeCooldownRef: { current: number };
   handlePlayerHit: (enemy: object | null, amount?: number) => void;
   characterDeathsRef: { current: number };
   partyEffectsRef: { current: CombatPartyEffectState };
@@ -690,6 +695,19 @@ test('repeat pause cannot resume and pausing clears held movement', t => {
   game.key('p');
   assert.equal(game.state.isPaused, false);
   assert.equal(game.state.countdownValue, 3);
+});
+
+test('perfect dodge presentation replaces old timers and is cleaned on battle reset', t => {
+  const game = mount(t, [hero('aurelia')]);
+  flushSync(() => game.state.triggerPerfectDodge());
+  assert.equal(game.state.perfectDodgeFlash, true);
+  assert.equal(game.pending(180), 1);
+  game.state.perfectDodgeCooldownRef.current = 0;
+  flushSync(() => game.state.triggerPerfectDodge());
+  assert.equal(game.pending(180), 1);
+  flushSync(() => game.state.resetCombatPolishState(true));
+  assert.equal(game.pending(180), 0);
+  assert.equal(game.state.perfectDodgeFlash, false);
 });
 
 test('a hidden battle pauses and clears inputs, including mid-countdown', t => {

@@ -28,14 +28,14 @@ export class CombatParticle {
     this.maxLife = 20 + Math.random() * 20;
   }
 
-  update() {
-    this.x += this.vx;
-    this.y += this.vy;
-    this.life++;
+  update(frames = 1) {
+    this.x += this.vx * frames;
+    this.y += this.vy * frames;
+    this.life += frames;
   }
 
   draw(ctx: CanvasRenderingContext2D) {
-    const alpha = 1 - this.life / this.maxLife;
+    const alpha = Math.max(0, 1 - this.life / this.maxLife);
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.beginPath();
@@ -70,13 +70,13 @@ export class FloatingDamageText {
     this.maxLife = 40;
   }
 
-  update() {
-    this.y -= 1.2;
-    this.life++;
+  update(frames = 1) {
+    this.y -= 1.2 * frames;
+    this.life += frames;
   }
 
   draw(ctx: CanvasRenderingContext2D) {
-    const alpha = 1 - this.life / this.maxLife;
+    const alpha = Math.max(0, 1 - this.life / this.maxLife);
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.fillStyle = this.color;
@@ -90,6 +90,21 @@ export class FloatingDamageText {
     ctx.fillText(this.text, this.x, this.y);
     ctx.restore();
   }
+}
+
+// Compact in place; the draw loop never needs new arrays for expired effects.
+export function advanceCanvasEffects<T extends {life: number; maxLife: number; update(frames: number): void; draw(ctx: CanvasRenderingContext2D): void}>(
+  effects: T[], ctx: CanvasRenderingContext2D, frames: number, limit: number,
+) {
+  let live = 0;
+  for (let i = Math.max(0, effects.length - limit); i < effects.length; i++) {
+    const effect = effects[i];
+    effect.update(frames);
+    if (effect.life >= effect.maxLife) continue;
+    effects[live++] = effect;
+    effect.draw(ctx);
+  }
+  effects.length = live;
 }
 
 // Crystallyze Shield Shard

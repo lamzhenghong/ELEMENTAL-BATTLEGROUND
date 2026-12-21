@@ -1,3 +1,5 @@
+import { isTouchGameDevice } from './mobileDevice';
+
 export type BgmTrackId =
   | 'main-menu'
   | 'home-hub'
@@ -34,8 +36,7 @@ const FILE_BGM_VOLUME = 0.38;
 
 const isMobileAudioDevice = () => {
   if (typeof navigator === 'undefined') return false;
-  const hasTouch = navigator.maxTouchPoints > 0;
-  return hasTouch && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  return isTouchGameDevice(navigator);
 };
 
 export const getBgmVolumeMultiplierForDevice = (isMobile: boolean) => (

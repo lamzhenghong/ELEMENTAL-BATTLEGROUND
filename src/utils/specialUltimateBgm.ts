@@ -1,4 +1,5 @@
 import { getBgmVolumeMultiplierForDevice } from './bgm';
+import { isTouchGameDevice } from './mobileDevice';
 
 export const SPECIAL_ULTIMATE_BGM_URL = new URL(
   '../../assets/bgm/SPECIAL ULTIMATE BGM.mp3',
@@ -32,8 +33,7 @@ interface SpecialUltimateBgmPlayerOptions {
 
 const detectMobileAudioDevice = () => {
   if (typeof navigator === 'undefined') return false;
-  const hasTouch = navigator.maxTouchPoints > 0;
-  return hasTouch && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  return isTouchGameDevice(navigator);
 };
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
@@ -112,7 +112,18 @@ export class SpecialUltimateBgmPlayer {
   }
 
   public pause() {
-    if (!this.playing || !this.audio) return;
+    if (!this.audio) return;
+    if (!this.playing) {
+      // A completed cast may still be fading out when the tab is hidden.
+      // Silence it without setting the resumable flag for a finished cast.
+      if (!this.suspended && !this.audio.paused) {
+        this.transitionToken++;
+        this.clearFade();
+        this.audio.pause();
+        this.audio.currentTime = 0;
+      }
+      return;
+    }
     this.transitionToken++;
     this.clearFade();
     this.playing = false;

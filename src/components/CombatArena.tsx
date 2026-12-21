@@ -61,9 +61,11 @@ import {
   CombatParticle,
   CrystalShard,
   FloatingDamageText,
+  advanceCanvasEffects,
   WORLD_HEIGHT,
   WORLD_WIDTH
 } from './combat/canvasEffects';
+import { WeatherAtmosphere } from './combat/WeatherAtmosphere';
 import { getStageSpec, getStoryModifier, getStoryScene } from '../data/storyStages';
 import { getStoryArtwork } from '../data/story/artwork';
 import type { StoryChoiceSelections } from '../data/story';
@@ -494,6 +496,7 @@ export default function CombatArena({
       if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
       if (weatherAnnouncementTimerRef.current) clearTimeout(weatherAnnouncementTimerRef.current);
       if (comboPulseTimerRef.current) clearTimeout(comboPulseTimerRef.current);
+      if (perfectDodgeFlashTimerRef.current) clearTimeout(perfectDodgeFlashTimerRef.current);
       castTimeline.clear();
       AetheriaAudioEngine.stopSpecialUltimateTheme(false);
       partyEffectsRef.current = clearPartyEffects(partyEffectsRef.current);
@@ -536,7 +539,6 @@ export default function CombatArena({
   const [showDesktopControls, setShowDesktopControls] = useState(false);
 
   // Combat status indicators
-  const [perfectDodgeTriggered, setPerfectDodgeTriggered] = useState(false);
   const [isDashing, setIsDashing] = useState(false);
   const [isParrying, setIsParrying] = useState(false);
   const [dodgeCd, setDodgeCd] = useState(0);
@@ -631,6 +633,7 @@ export default function CombatArena({
   const damageFeedbackRef = useCombatResource(() => new DamageFeedbackManager(isMobile ? 12 : 24));
   const elementalChoreographyRef = useCombatResource(() => new ElementalChoreography());
   const arenaFloorRef = useCombatResource(() => new ArenaFloor());
+  const weatherAtmosphereRef = useCombatResource(() => new WeatherAtmosphere());
   const cameraDirectorRef = useCombatResource(() => new CinematicCameraDirector());
   const cameraFrameRef = useRef<CameraFrame>(createNeutralCameraFrame({
     playerX: 1000,
@@ -658,6 +661,7 @@ export default function CombatArena({
   const perfectDodgeCooldownRef = useRef<number>(0);
   const perfectDodgeDamageBuffRef = useRef<number>(0);
   const [perfectDodgeFlash, setPerfectDodgeFlash] = useState<boolean>(false);
+  const perfectDodgeFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bossPhaseMilestonesRef = useRef<Set<string>>(new Set());
 
   // Dungeon Mode status
@@ -902,6 +906,9 @@ export default function CombatArena({
   };
 
   const resetWeatherState = () => {
+    weatherAtmosphereRef.current.reset();
+    if (weatherAnnouncementTimerRef.current) clearTimeout(weatherAnnouncementTimerRef.current);
+    weatherAnnouncementTimerRef.current = null;
     weatherRef.current = 'Sunny';
     normalWeatherCursorRef.current = 'Sunny';
     weatherTimerRef.current = 1200;
@@ -915,6 +922,8 @@ export default function CombatArena({
   };
 
   const resetComboState = () => {
+    if (comboPulseTimerRef.current) clearTimeout(comboPulseTimerRef.current);
+    comboPulseTimerRef.current = null;
     comboCountRef.current = 0;
     comboTimeoutRef.current = 0;
     comboMilestonesRef.current.clear();
@@ -936,6 +945,7 @@ export default function CombatArena({
     damageTextPoolCursorRef.current = 0;
     damageFeedbackRef.current.clear();
     cameraDirectorRef.current.reset();
+    shakeRef.current = { x: 0, y: 0, intensity: 0 };
     specialUltimateEffectsRef.current = clearSpecialUltimateEffects(specialUltimateEffectsRef.current);
     specialUltimateDamageEventsRef.current = [];
     HapticManager.stop();
@@ -946,7 +956,8 @@ export default function CombatArena({
     perfectDodgeCooldownRef.current = 0;
     perfectDodgeDamageBuffRef.current = 0;
     bossPhaseMilestonesRef.current.clear();
-    setPerfectDodgeTriggered(false);
+    if (perfectDodgeFlashTimerRef.current) clearTimeout(perfectDodgeFlashTimerRef.current);
+    perfectDodgeFlashTimerRef.current = null;
     setPerfectDodgeFlash(false);
     setComboPulse(null);
     if (resetWeather) {
@@ -2164,7 +2175,6 @@ export default function CombatArena({
     const { activePartyIndex: currentPartyIndex } = loopStateRef.current;
     perfectDodgeCooldownRef.current = 24;
     perfectDodgeDamageBuffRef.current = 1;
-    setPerfectDodgeTriggered(true);
     setPerfectDodgeFlash(true);
     setTimeDisordered(t => Math.max(t, 30)); // about 0.5s at 60fps
     onIncrementStat('perfectDodges');
@@ -2183,11 +2193,11 @@ export default function CombatArena({
     if (screenShakeEnabled) {
       shakeRef.current.intensity = 7;
     }
-    setTimeout(() => setPerfectDodgeFlash(false), 180);
-
-    setTimeout(() => {
-      setPerfectDodgeTriggered(false);
-    }, 700);
+    if (perfectDodgeFlashTimerRef.current) clearTimeout(perfectDodgeFlashTimerRef.current);
+    perfectDodgeFlashTimerRef.current = setTimeout(() => {
+      perfectDodgeFlashTimerRef.current = null;
+      setPerfectDodgeFlash(false);
+    }, 180);
     return true;
   };
 
@@ -2542,7 +2552,7 @@ export default function CombatArena({
       const burstRadius = largeExplosion ? 650 : Number.POSITIVE_INFINITY;
 
       // Massive cinematic circle lines
-      for (let i = 0; i < 70; i++) {
+      for (let i = 0; i < (isMobile ? 28 : 48); i++) {
          const part = new CombatParticle(px, py, pColor, 5);
          part.vx *= 2.5;
          part.vy *= 2.5;
@@ -2556,11 +2566,6 @@ export default function CombatArena({
         shakeRef.current.intensity = 18;
         shakeRef.current.x = (Math.random() - 0.5) * 18;
         shakeRef.current.y = (Math.random() - 0.5) * 18;
-        const arenaEl = document.getElementById('combat-arena-container');
-        if (arenaEl) {
-          arenaEl.classList.add('animate-shake');
-          setTimeout(() => arenaEl.classList.remove('animate-shake'), 400);
-        }
       }
 
       // Mega damage across all targets
@@ -2747,11 +2752,6 @@ export default function CombatArena({
         shakeRef.current.intensity = 24;
         shakeRef.current.x = (Math.random() - 0.5) * 24;
         shakeRef.current.y = (Math.random() - 0.5) * 24;
-        const arenaEl = document.getElementById('combat-arena-container');
-        if (arenaEl) {
-          arenaEl.classList.add('animate-shake');
-          setTimeout(() => arenaEl.classList.remove('animate-shake'), 500);
-        }
       }
       cameraDirectorRef.current.triggerUltimateRecovery(px, py);
     };
@@ -5468,21 +5468,9 @@ export default function CombatArena({
       if (motionIntensityRef.current > 0) {
         elementalChoreographyRef.current.draw(ctx, isMobile || motionIntensityRef.current < 30);
       }
-      particlesRef.current.forEach((p) => {
-        p.update();
-        p.draw(ctx);
-      });
-      particlesRef.current = particlesRef.current.filter(p => p.life < p.maxLife);
-      const maxAllowedParticles = isMobile ? 40 : 100;
-      if (particlesRef.current.length > maxAllowedParticles) {
-        particlesRef.current = particlesRef.current.slice(-maxAllowedParticles);
-      }
-
-      textsRef.current.forEach((t) => {
-        t.update();
-        t.draw(ctx);
-      });
-      textsRef.current = textsRef.current.filter(t => t.life < t.maxLife);
+      const effectFrames = Math.min(3, delta * 60 / 1000);
+      advanceCanvasEffects(particlesRef.current, ctx, effectFrames, isMobile ? 40 : 100);
+      advanceCanvasEffects(textsRef.current, ctx, effectFrames, 32);
 
       // Unconditional context restore to reverse the save/translations at the start of the rendering block
       ctx.restore();
@@ -5497,68 +5485,7 @@ export default function CombatArena({
         cameraFrame.zoom,
       );
 
-      // --- DRAW FOREGROUND SCREEN SPACE OVERLAYS ---
-      if (weatherRef.current === 'Rain' || weatherRef.current === 'Thunderstorm') {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(59, 130, 246, 0.18)';
-        ctx.lineWidth = 1;
-        for (let r = 0; r < 20; r++) {
-          const rx = (Math.random() * dimensions.width);
-          const ry = (Math.random() * dimensions.height);
-          ctx.beginPath();
-          ctx.moveTo(rx, ry);
-          ctx.lineTo(rx - 8, ry + 15);
-          ctx.stroke();
-        }
-        ctx.restore();
-      } else if (weatherRef.current === 'Snow') {
-        ctx.save();
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-        for (let sn = 0; sn < 15; sn++) {
-          const sx = (Math.random() * dimensions.width);
-          const sy = (Math.random() * dimensions.height);
-          const srad = 1.5 + Math.random() * 2;
-          ctx.beginPath();
-          ctx.arc(sx, sy, srad, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      } else if (weatherRef.current === 'Aurora') {
-        ctx.save();
-        ctx.globalAlpha = 0.18;
-        ctx.strokeStyle = '#22d3ee';
-        ctx.lineWidth = 2;
-        for (let a = 0; a < 4; a++) {
-          ctx.beginPath();
-          const y = 45 + a * 24 + Math.sin(Date.now() / 700 + a) * 8;
-          ctx.moveTo(0, y);
-          ctx.bezierCurveTo(dimensions.width * 0.25, y - 18, dimensions.width * 0.7, y + 22, dimensions.width, y - 8);
-          ctx.stroke();
-        }
-        ctx.restore();
-      } else if (weatherRef.current === 'Blossom Wind') {
-        ctx.save();
-        ctx.fillStyle = 'rgba(249, 168, 212, 0.45)';
-        for (let p = 0; p < 12; p++) {
-          ctx.beginPath();
-          ctx.arc(Math.random() * dimensions.width, Math.random() * dimensions.height, 3.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      } else if (weatherRef.current === 'Meteor Shower') {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(251, 146, 60, 0.28)';
-        ctx.lineWidth = 2;
-        for (let m = 0; m < 7; m++) {
-          const mx = Math.random() * dimensions.width;
-          const my = Math.random() * dimensions.height * 0.55;
-          ctx.beginPath();
-          ctx.moveTo(mx, my);
-          ctx.lineTo(mx - 30, my + 42);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
+      weatherAtmosphereRef.current.draw(ctx, weatherRef.current, currentDimensions.width, currentDimensions.height, delta, isMobile, motionIntensityRef.current);
 
       // --- DRAW MINI-MAP OVERLAY (Separate canvas, Top-Right) ---
       const miniCanvas = minimapCanvasRef.current;
@@ -6073,10 +6000,10 @@ export default function CombatArena({
           : 'bg-gradient-to-r from-red-600 to-amber-500';
   const rareWeatherOverlayClass =
     currentWeather === 'Eclipse' ? 'bg-[radial-gradient(circle_at_50%_35%,rgba(88,28,135,0.22),rgba(2,6,23,0.42)_65%,rgba(0,0,0,0.34))]' :
-    currentWeather === 'Aurora' ? 'bg-[linear-gradient(115deg,rgba(34,211,238,0.12),rgba(34,197,94,0.10),rgba(168,85,247,0.12))] animate-pulse' :
+    currentWeather === 'Aurora' ? 'bg-[linear-gradient(115deg,rgba(34,211,238,0.12),rgba(34,197,94,0.10),rgba(168,85,247,0.12))]' :
     currentWeather === 'Meteor Shower' ? 'bg-[linear-gradient(160deg,rgba(251,146,60,0.10),transparent_45%,rgba(15,23,42,0.18))]' :
     currentWeather === 'Blossom Wind' ? 'bg-[linear-gradient(115deg,rgba(249,168,212,0.12),rgba(45,212,191,0.08),transparent)]' :
-    currentWeather === 'Blood Moon' ? 'bg-[radial-gradient(circle_at_50%_20%,rgba(220,38,38,0.24),rgba(69,10,10,0.34)_62%,rgba(0,0,0,0.22))] animate-pulse' :
+    currentWeather === 'Blood Moon' ? 'bg-[radial-gradient(circle_at_50%_20%,rgba(220,38,38,0.24),rgba(69,10,10,0.34)_62%,rgba(0,0,0,0.22))]' :
     '';
 
   const canPlay = battleStarted && !isPaused && !isGameOver && !storyVictory && !dungeonVictory

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
@@ -97,3 +98,17 @@ player.setMuted(true);
 assert.equal(fakeAudio.muted, true);
 
 console.log('file-backed special ultimate BGM rules ok');
+
+test('backgrounding a completed cinematic silences the fading track without resuming it', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'] });
+  const audio = new FakeAudio();
+  const theme = new SpecialUltimateBgmPlayer({ audioFactory: () => audio, fadeInMs: 0, fadeOutMs: 750 });
+  theme.play();
+  theme.stop();
+  assert.equal(audio.paused, false);
+  theme.pause();
+  assert.equal(audio.paused, true);
+  theme.resume();
+  t.mock.timers.tick(1000);
+  assert.equal(audio.playCalls, 1);
+});
