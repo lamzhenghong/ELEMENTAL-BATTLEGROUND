@@ -1,10 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowUp, Sparkles, X } from 'lucide-react';
 import type { ElementType, PlayableCharacter } from '../types';
 import type { CharacterProgressionEvent } from '../utils/characterProgression';
-import ElementSigil from './ElementSigil';
+import HeroPortrait from './ui/HeroPortrait';
 import { useGameOverlay } from './ui/useGameOverlay';
 
 export interface CharacterProgressionStats {
@@ -75,22 +75,14 @@ export default function CharacterProgressionPresentation({
           onClick={onClose}
         >
           <motion.div
-            className="relative max-h-full w-full max-w-lg overflow-y-auto rounded-lg border bg-[#070b14] p-4 shadow-2xl sm:p-6"
-            style={{ borderColor: `${color}80`, boxShadow: `0 0 44px ${color}24` }}
+            className="progression-result relative max-h-full w-full max-w-lg overflow-y-auto rounded-lg border p-4 sm:p-6"
+            style={{ borderColor: `${color}80`, '--progress-ink': color } as CSSProperties}
             initial={lowGraphics ? { opacity: 0 } : { opacity: 0, scale: 0.9, y: 18 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={lowGraphics ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -8 }}
             transition={{ duration: reduceMotion ? 0 : lowGraphics ? 0.12 : 0.28, ease: 'easeOut' }}
           >
             <div className="pointer-events-none absolute inset-x-0 top-0 h-px" style={{ background: color }} />
-            {!lowGraphics && (
-              <motion.div
-                className="pointer-events-none absolute -right-16 -top-24 h-52 w-52 rounded-full opacity-20 blur-3xl"
-                style={{ background: color }}
-                animate={{ opacity: [0.12, 0.3, 0.12], scale: [0.9, 1.08, 0.9] }}
-                transition={{ duration: 1.4, repeat: Infinity }}
-              />
-            )}
 
             <button
               type="button"
@@ -102,11 +94,8 @@ export default function CharacterProgressionPresentation({
             </button>
 
             <div className="relative flex items-center gap-4 pr-10">
-              <div
-                className="grid size-16 shrink-0 place-items-center rounded-lg border"
-                style={{ borderColor: `${color}70`, background: `${color}16`, boxShadow: `0 0 20px ${color}20` }}
-              >
-                <ElementSigil element={character.element} className="size-10" />
+              <div className="progression-result__portrait grid size-16 shrink-0 place-items-center">
+                <HeroPortrait hero={character} />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.24em]" style={{ color }}>
@@ -128,7 +117,7 @@ export default function CharacterProgressionPresentation({
               {statRows.map(([label, oldValue, newValue], index) => (
                 <motion.div
                   key={label}
-                  className="rounded-md border border-white/10 bg-black/35 px-2 py-3 text-center sm:px-3"
+                  className="progression-result__stat rounded-md border border-white/10 px-2 py-3 text-center sm:px-3"
                   initial={lowGraphics ? false : { opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: lowGraphics ? 0 : 0.1 + (index * 0.07) }}

@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import type { CriticalVisualIdentity, DamageNumberMotion } from '../../utils/damageFeedback';
 import { getDamageSkinTextPresentation } from '../../utils/combatReadability';
 import CriticalHitStyle from './CriticalHitStyle';
@@ -16,6 +16,7 @@ export interface FloatingDamageTextEntry {
   isDot?: boolean;
   motion?: DamageNumberMotion;
   criticalStyle?: CriticalVisualIdentity;
+  simpleMotion?: boolean;
 }
 
 interface FloatingDamageTextDOMProps {
@@ -24,6 +25,7 @@ interface FloatingDamageTextDOMProps {
 }
 
 export function FloatingDamageTextDOM({ t }: FloatingDamageTextDOMProps) {
+  const reduced = useReducedMotion() || t.simpleMotion;
   const skinPresentation = getDamageSkinTextPresentation(t.skin, t.isCrit, t.isDot === true);
   const keyframes = useMemo(() => {
     const seed = Array.from(t.id).reduce((value, char) => ((value * 31) + char.charCodeAt(0)) | 0, 7);
@@ -46,8 +48,8 @@ export function FloatingDamageTextDOM({ t }: FloatingDamageTextDOMProps) {
       const dx = vx * time;
       const dy = vy * time + 0.5 * gravity * time * time;
 
-      xPath.push(dx);
-      yPath.push(dy);
+      xPath.push(reduced ? 0 : dx);
+      yPath.push(reduced ? -12 * r : dy);
 
       // Smooth fade-in on mount, rapid fade-out after 70% duration
       if (r < 0.1) {
@@ -61,16 +63,16 @@ export function FloatingDamageTextDOM({ t }: FloatingDamageTextDOMProps) {
       // Pop scale on spawn, then slightly shrink
       if (r < 0.12) {
         const peakScale = t.isDot ? 1 : t.isCrit ? 1.65 : 1.15;
-        scalePath.push(0.5 + (peakScale - 0.5) * (r / 0.12));
+        scalePath.push(reduced ? 1 : 0.5 + (peakScale - 0.5) * (r / 0.12));
       } else {
         const peakScale = t.isDot ? 1 : t.isCrit ? 1.65 : 1.15;
         const endScale = t.isDot ? 0.85 : t.isCrit ? 1.1 : 0.8;
-        scalePath.push(peakScale - (peakScale - endScale) * ((r - 0.12) / 0.88));
+        scalePath.push(reduced ? 1 : peakScale - (peakScale - endScale) * ((r - 0.12) / 0.88));
       }
     }
 
     return { x: xPath, y: yPath, opacity: opacityPath, scale: scalePath, duration };
-  }, [t.id, t.isCrit, t.isDot, t.motion]);
+  }, [t.id, t.isCrit, t.isDot, t.motion, reduced]);
 
   let skinStyle: React.CSSProperties = {
     position: 'absolute',

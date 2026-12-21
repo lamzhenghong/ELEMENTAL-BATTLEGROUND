@@ -7,7 +7,9 @@ import {
   Eye,
   Gem,
   HeartPulse,
-  Shield
+  Shield,
+  Search,
+  X
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { AetheriaAudioEngine } from '../../utils/audio';
@@ -39,6 +41,19 @@ const getEnemyArchetypeIcon = (archetypeId: EnemyArchetypeId) => {
 
 export default function EnemyArchiveTab() {
   const [enemyView, setEnemyView] = useState<'enemies' | 'bosses'>('enemies');
+  const [search, setSearch] = useState('');
+  const [bossGroup, setBossGroup] = useState<'all' | 'campaign' | 'world' | 'trial'>('all');
+  const query = search.trim().toLowerCase();
+  const matches = (...fields: string[]) => fields.some(field => field.toLowerCase().includes(query));
+  const archetypes = ENEMY_ARCHETYPE_DEFINITIONS.filter(enemy => matches(enemy.name, enemy.mechanic, enemy.counter));
+  const groups = ([
+    { id: 'campaign', title: 'Campaign Bosses', description: 'One authored boss at the end of each campaign chapter.', identities: BOSS_IDENTITY_GROUPS.campaign },
+    { id: 'world', title: 'World and Rogue Bosses', description: 'Reusable boss encounters for Arena, Artifact Grind, and Rogue Ruins.', identities: BOSS_IDENTITY_GROUPS.world },
+    { id: 'trial', title: 'Character Story Trial Bosses', description: 'Unique Act 3 memory constructs tied to each playable character.', identities: BOSS_IDENTITY_GROUPS.trial },
+  ] as const).filter(group => bossGroup === 'all' || group.id === bossGroup).map(group => ({
+    ...group, identities: group.identities.filter(boss => matches(boss.name, boss.element, boss.skillName, boss.mechanic, boss.counter, boss.source)),
+  })).filter(group => group.identities.length > 0);
+  const resultCount = enemyView === 'enemies' ? archetypes.length : groups.reduce((sum, group) => sum + group.identities.length, 0);
 
   return (
     <motion.div
@@ -46,7 +61,7 @@ export default function EnemyArchiveTab() {
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
       transition={{ duration: 0.2 }}
-      className="space-y-5"
+      className="enemy-archive space-y-5"
       key="tab_enemies"
       id="gdd_enemies"
     >
@@ -68,6 +83,7 @@ export default function EnemyArchiveTab() {
           type="button"
           onClick={() => {
             setEnemyView(current => current === 'enemies' ? 'bosses' : 'enemies');
+            setSearch('');
             AetheriaAudioEngine.playClick();
           }}
           className="min-h-10 shrink-0 rounded-md border border-amber-400/40 bg-amber-400/10 px-4 py-2 text-[10px] font-black uppercase tracking-wider text-amber-200 transition-colors hover:bg-amber-400/20"
@@ -76,13 +92,26 @@ export default function EnemyArchiveTab() {
         </button>
       </div>
 
+      <div className="enemy-archive-tools">
+        <div className="enemy-archive-search">
+          <Search size={16} aria-hidden="true" />
+          <input type="search" aria-label="Search enemies and bosses" placeholder={enemyView === 'enemies' ? 'Search enemies' : 'Search bosses'} value={search} onChange={event => setSearch(event.target.value)} />
+          {search && <button type="button" aria-label="Clear enemy search" onClick={() => setSearch('')}><X size={16} /></button>}
+        </div>
+        {enemyView === 'bosses' && <div className="enemy-archive-filters" role="group" aria-label="Boss category">
+          {(['all', 'campaign', 'world', 'trial'] as const).map(group => <button key={group} type="button" aria-pressed={bossGroup === group} onClick={() => setBossGroup(group)}>{group === 'trial' ? 'Character' : group}</button>)}
+        </div>}
+        <span className="enemy-archive-count" role="status">{resultCount} {enemyView === 'enemies' ? 'enemies' : 'bosses'}</span>
+      </div>
+      {resultCount === 0 && <p className="enemy-archive-empty">No matching {enemyView}. Try another search.</p>}
+
       {enemyView === 'enemies' ? (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-            {ENEMY_ARCHETYPE_DEFINITIONS.map(archetype => (
+            {archetypes.map(archetype => (
               <article
                 key={archetype.id}
-                className="group relative overflow-hidden rounded-lg border border-slate-800 bg-slate-950/55 p-4 transition-colors hover:border-slate-700"
+                className="enemy-archive-entry relative overflow-hidden rounded-lg border border-slate-800 p-4"
                 style={{ boxShadow: `inset 3px 0 0 ${archetype.color}` }}
               >
                 <div className="flex items-start gap-3">
@@ -141,26 +170,7 @@ export default function EnemyArchiveTab() {
         </>
       ) : (
         <div className="space-y-8">
-          {([
-            {
-              id: 'campaign',
-              title: 'Campaign Bosses',
-              description: 'One authored boss at the end of each campaign chapter.',
-              identities: BOSS_IDENTITY_GROUPS.campaign
-            },
-            {
-              id: 'world',
-              title: 'World and Rogue Bosses',
-              description: 'Reusable boss encounters for Arena, Artifact Grind, and Rogue Ruins.',
-              identities: BOSS_IDENTITY_GROUPS.world
-            },
-            {
-              id: 'trial',
-              title: 'Character Story Trial Bosses',
-              description: 'Unique Act 3 memory constructs tied to each playable character.',
-              identities: BOSS_IDENTITY_GROUPS.trial
-            }
-          ] as const).map(group => (
+          {groups.map(group => (
             <section key={group.id} aria-labelledby={`boss-group-${group.id}`}>
               <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
                 <div>
@@ -183,7 +193,7 @@ export default function EnemyArchiveTab() {
                 {group.identities.map(identity => (
                   <article
                     key={identity.id}
-                    className="relative overflow-hidden rounded-lg border border-slate-800 bg-slate-950/55 p-4 transition-colors hover:border-slate-700"
+                    className="enemy-archive-entry relative overflow-hidden rounded-lg border border-slate-800 p-4"
                     style={{ boxShadow: `inset 3px 0 0 ${identity.color}` }}
                   >
                     <div className="flex min-w-0 items-start justify-between gap-3">

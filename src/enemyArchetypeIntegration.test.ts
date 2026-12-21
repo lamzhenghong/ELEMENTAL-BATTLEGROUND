@@ -41,7 +41,8 @@ assert.match(
 );
 assert.match(wikiSource, /activeTab === 'enemies'/);
 assert.match(wikiSource, /<EnemyArchiveTab \/>/);
-assert.match(enemyArchiveSource, /ENEMY_ARCHETYPE_DEFINITIONS\.map/);
+assert.match(enemyArchiveSource, /ENEMY_ARCHETYPE_DEFINITIONS\.filter/);
+assert.match(enemyArchiveSource, /archetypes\.map/);
 assert.match(enemyArchiveSource, /Switch to Boss/);
 assert.match(enemyArchiveSource, /Switch to Enemies/);
 assert.match(enemyArchiveSource, /getBossIdentityGroups/);

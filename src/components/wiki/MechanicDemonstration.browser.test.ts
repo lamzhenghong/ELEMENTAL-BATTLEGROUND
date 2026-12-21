@@ -45,6 +45,7 @@ test('real archive diagrams preserve models, fit mobile, and respect playback an
             import MenuSurface from '/src/components/ui/MenuSurface.tsx';
             import '/src/index.css';
             import '/src/components/ui/MenuPolish.css';
+            import '/src/components/ui/ReleasePolish.css';
             createRoot(document.getElementById('fixture')).render(React.createElement(MenuSurface,
               { screen: 'wiki', paused: false, lowGraphics: false }, React.createElement(EnemyArchiveTab)));
           </script></body></html>`),
@@ -106,6 +107,14 @@ test('real archive diagrams preserve models, fit mobile, and respect playback an
       await page.getByRole('button', { name: 'Switch to Boss', exact: true }).click();
       assert.equal(await demos.count(), BOSS_IDENTITIES.length);
       assert.equal(await page.locator('canvas').count(), BOSS_IDENTITIES.length);
+      const search = page.getByRole('searchbox', { name: 'Search enemies and bosses' });
+      await search.fill('zz-no-boss');
+      assert.equal(await demos.count(), 0);
+      await page.getByRole('button', { name: 'Clear enemy search' }).click();
+      await page.getByRole('group', { name: 'Boss category' }).getByRole('button', { name: /^campaign$/i }).click();
+      assert.ok(await demos.count() > 0 && await demos.count() < BOSS_IDENTITIES.length);
+      await page.getByRole('group', { name: 'Boss category' }).getByRole('button', { name: /^all$/i }).click();
+      assert.equal(await demos.count(), BOSS_IDENTITIES.length);
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await demos.first().scrollIntoViewIfNeeded();
       await demos.first().getByRole('button', { name: /Next step/ }).waitFor();

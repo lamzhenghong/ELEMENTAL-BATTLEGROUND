@@ -1,6 +1,7 @@
 import React from 'react';
 import { drawBossModel, type BossModelEnemy } from './combat/bossModelRenderer';
 import type { BossIdentity } from '../utils/bossIdentities';
+import { canAnimatePreview, previewFrameInterval } from './wiki/previewAnimation';
 
 interface BossModelPreviewProps {
   identity: BossIdentity;
@@ -75,7 +76,8 @@ export default function BossModelPreview({ identity }: BossModelPreviewProps) {
     if (!context) return;
 
     let animationFrame = 0;
-    let isVisible = true;
+    let isVisible = false;
+    let lastDraw = -Infinity;
     let width = 1;
     let height = 1;
     const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -112,16 +114,20 @@ export default function BossModelPreview({ identity }: BossModelPreviewProps) {
     };
 
     const animate = (timeMs: number) => {
-      drawFrame(timeMs);
-      if (isVisible && !reducedMotionQuery.matches) {
+      if (timeMs - lastDraw >= previewFrameInterval(width)) {
+        drawFrame(timeMs);
+        lastDraw = timeMs;
+      }
+      if (canAnimatePreview(isVisible, !document.hidden, reducedMotionQuery.matches)) {
         animationFrame = window.requestAnimationFrame(animate);
       }
     };
 
     const startAnimation = () => {
       window.cancelAnimationFrame(animationFrame);
-      drawFrame(performance.now());
-      if (isVisible && !reducedMotionQuery.matches) {
+      if (isVisible && !document.hidden) drawFrame(performance.now());
+      lastDraw = -Infinity;
+      if (canAnimatePreview(isVisible, !document.hidden, reducedMotionQuery.matches)) {
         animationFrame = window.requestAnimationFrame(animate);
       }
     };
@@ -139,11 +145,12 @@ export default function BossModelPreview({ identity }: BossModelPreviewProps) {
         if (isVisible) startAnimation();
         else window.cancelAnimationFrame(animationFrame);
       },
-      { rootMargin: '80px' }
+      { rootMargin: '20px' }
     );
     visibilityObserver.observe(canvas);
 
     reducedMotionQuery.addEventListener('change', startAnimation);
+    document.addEventListener('visibilitychange', startAnimation);
     startAnimation();
 
     return () => {
@@ -151,6 +158,7 @@ export default function BossModelPreview({ identity }: BossModelPreviewProps) {
       resizeObserver.disconnect();
       visibilityObserver.disconnect();
       reducedMotionQuery.removeEventListener('change', startAnimation);
+      document.removeEventListener('visibilitychange', startAnimation);
     };
   }, [identity.color, previewEnemy]);
 

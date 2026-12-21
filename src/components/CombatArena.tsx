@@ -615,6 +615,16 @@ export default function CombatArena({
   }>());
   const damageTextPoolCursorRef = useRef(0);
   const damageTextGenerationRef = useRef(new Map<string, number>());
+  const damageTextExpiryRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const damageFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearDamageTextTimers = () => {
+    damageTextExpiryRef.current.forEach(timer => clearTimeout(timer));
+    damageTextExpiryRef.current.clear();
+    if (damageFlashTimerRef.current !== null) clearTimeout(damageFlashTimerRef.current);
+    damageFlashTimerRef.current = null;
+    const flash = document.getElementById('celestial-flash-overlay');
+    if (flash) flash.style.backgroundColor = 'transparent';
+  };
   const isMobile = isTouchGameDevice(navigator);
   const damageFeedbackRef = useCombatResource(() => new DamageFeedbackManager(isMobile ? 12 : 24));
   const elementalChoreographyRef = useCombatResource(() => new ElementalChoreography());
@@ -739,11 +749,13 @@ export default function CombatArena({
         )));
         const timeoutId = setTimeout(() => {
           if (damageTextGenerationRef.current.get(existing.id) !== existingGeneration) return;
+          damageTextExpiryRef.current.delete(existing.id);
           setDomDamageTexts(previous => previous.filter(entry => entry.id !== existing.id));
           if (damageTextBucketsRef.current.get(bucketKey!)?.id === existing.id) {
             damageTextBucketsRef.current.delete(bucketKey!);
           }
         }, 750);
+        damageTextExpiryRef.current.set(existing.id, timeoutId);
         damageTextBucketsRef.current.set(bucketKey, { id: existing.id, bucket: merged, timeoutId });
         return;
       }
@@ -753,6 +765,8 @@ export default function CombatArena({
 
     id = `damage-${damageTextPoolCursorRef.current}`;
     damageTextPoolCursorRef.current = (damageTextPoolCursorRef.current + 1) % 24;
+    const oldExpiry = damageTextExpiryRef.current.get(id);
+    if (oldExpiry !== undefined) clearTimeout(oldExpiry);
     damageTextBucketsRef.current.forEach((entry, key) => {
       if (entry.id !== id) return;
       clearTimeout(entry.timeoutId);
@@ -764,11 +778,13 @@ export default function CombatArena({
     const formattedText = formatWithDamageSkin(displayText, activeDamageSkin);
 
     // 2. Celestial screen flash sparkle effect on crits (via direct overlay DOM style update)
-    if (isCrit && activeDamageSkin === 'Celestial') {
+    if (isCrit && activeDamageSkin === 'Celestial' && motionIntensityRef.current > 0) {
       const flashEl = document.getElementById('celestial-flash-overlay');
       if (flashEl) {
         flashEl.style.backgroundColor = 'rgba(253, 224, 71, 0.12)';
-        setTimeout(() => {
+        if (damageFlashTimerRef.current !== null) clearTimeout(damageFlashTimerRef.current);
+        damageFlashTimerRef.current = setTimeout(() => {
+          damageFlashTimerRef.current = null;
           if (flashEl) flashEl.style.backgroundColor = 'rgba(253, 224, 71, 0)';
         }, 160);
       }
@@ -817,6 +833,7 @@ export default function CombatArena({
       isDot: damageMeta?.isDot,
       motion: damageMeta?.motion,
       criticalStyle: damageMeta?.criticalStyle,
+      simpleMotion: motionIntensityRef.current === 0,
     };
     setDomDamageTexts(previous => {
       const next = [...previous.filter(entry => entry.id !== id), nextEntry];
@@ -827,11 +844,13 @@ export default function CombatArena({
     });
     const timeoutId = setTimeout(() => {
       if (damageTextGenerationRef.current.get(id) !== generation) return;
+      damageTextExpiryRef.current.delete(id);
       setDomDamageTexts(previous => previous.filter(entry => entry.id !== id));
       if (bucketKey && damageTextBucketsRef.current.get(bucketKey)?.id === id) {
         damageTextBucketsRef.current.delete(bucketKey);
       }
     }, 750);
+    damageTextExpiryRef.current.set(id, timeoutId);
     if (bucketKey && damageBucket) {
       damageTextBucketsRef.current.set(bucketKey, { id, bucket: damageBucket, timeoutId });
     }
@@ -909,7 +928,7 @@ export default function CombatArena({
     attackAnticipationRef.current = null;
     skillAnticipationRef.current = null;
     pendingImpactSoundRef.current = null;
-    damageTextBucketsRef.current.forEach(entry => clearTimeout(entry.timeoutId));
+    clearDamageTextTimers();
     damageTextBucketsRef.current.clear();
     damageTextGenerationRef.current.clear();
     damageTextPoolCursorRef.current = 0;
@@ -5683,7 +5702,7 @@ export default function CombatArena({
       combatActionQueueRef.current = clearCombatActionQueue();
       hitStopRemainingMsRef.current = 0;
       pendingImpactSoundRef.current = null;
-      damageTextBucketsRef.current.forEach(entry => clearTimeout(entry.timeoutId));
+      clearDamageTextTimers();
       damageTextBucketsRef.current.clear();
       damageTextGenerationRef.current.clear();
       damageFeedbackRef.current.clear();
@@ -6253,7 +6272,7 @@ export default function CombatArena({
         <div className="absolute inset-0 pointer-events-none overflow-hidden select-none z-30">
           <AnimatePresence>
             {domDamageTexts.map(t => (
-              <FloatingDamageTextDOM key={t.id} t={t} />
+              <FloatingDamageTextDOM key={`${t.id}-${damageTextGenerationRef.current.get(t.id) ?? 0}`} t={t} />
             ))}
           </AnimatePresence>
         </div>
