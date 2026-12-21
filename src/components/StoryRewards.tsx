@@ -1,8 +1,8 @@
 import React from 'react';
-import { Star, Trophy } from 'lucide-react';
+import { Star, Trophy, CheckCircle2, Clock3, ArrowRight } from 'lucide-react';
 import type { getStoryPayout } from '../utils/storySettlement';
 import StoryPayout from './StoryPayout';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import { formatCombatDuration } from '../utils/combatSessionPresentation';
 
 interface StoryRewardsProps {
@@ -28,20 +28,18 @@ export default function StoryRewards({
   isNewRecord,
   onProceed
 }: StoryRewardsProps) {
+  const reduced = useReducedMotion();
   return (
     <div role="dialog" aria-modal="true" aria-label="Stage cleared" className="battle-result fixed inset-0 z-55 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4 select-none">
       <motion.div
-        initial={{ opacity: 0, scale: 0.9, y: 30 }}
+        initial={reduced ? false : { opacity: 0, scale: 0.97, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="bg-slate-900 border-2 border-amber-500/40 rounded-2xl p-5 md:p-6 max-w-md w-full text-center flex flex-col max-h-[calc(100dvh-2rem)] shadow-[0_0_60px_rgba(251,191,36,0.15)] relative overflow-hidden"
+        className="battle-result-panel p-5 md:p-6 max-w-md w-full text-center flex flex-col max-h-[calc(100dvh-2rem)] relative overflow-hidden"
       >
-        {/* Glow Effects */}
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-48 bg-amber-400/10 rounded-full blur-3xl pointer-events-none" />
-
         {/* Scrollable contents area */}
         <div className="battle-result__content min-h-0 flex-1 overflow-y-auto space-y-4 md:space-y-6 pr-1 scrollbar-thin mb-4">
           {/* Triumphant Header Icon */}
-          <div className="w-16 h-16 bg-amber-500/10 rounded-full flex items-center justify-center border border-amber-400 mx-auto mt-2 battle-result__trophy">
+          <div className="battle-result__crest w-16 h-16 flex items-center justify-center mx-auto mt-2 battle-result__trophy">
             <Trophy className="w-8 h-8 text-amber-400" />
           </div>
 
@@ -63,7 +61,7 @@ export default function StoryRewards({
                   key={s}
                   className={`w-8 h-8 ${
                     s <= starsEarned
-                      ? 'text-amber-400 fill-amber-400 animate-pop-pulse'
+                      ? 'text-amber-400 fill-amber-400 battle-result__star'
                       : 'text-slate-700'
                   }`}
                 />
@@ -74,7 +72,7 @@ export default function StoryRewards({
             <div className="text-left text-[11px] space-y-2 mt-2 font-mono">
               <div className="flex items-center justify-between text-slate-300">
                 <span>Clear stage</span>
-                <span className="text-emerald-400 font-bold uppercase">SUCCESS</span>
+                <span className="text-emerald-400 font-bold uppercase inline-flex items-center gap-1"><CheckCircle2 size={12} /> SUCCESS</span>
               </div>
               <div className="flex items-center justify-between text-slate-300">
                 <span>No fallen heroes</span>
@@ -93,7 +91,7 @@ export default function StoryRewards({
 
           <div className="battle-result__time grid grid-cols-2 gap-2 text-left font-mono text-sm">
             <div className="rounded-lg border border-cyan-500/20 bg-cyan-500/10 p-2.5">
-              <span className="block text-[10px] uppercase text-slate-300">CLEAR TIME</span>
+              <span className="flex items-center gap-1 text-[10px] uppercase text-slate-300"><Clock3 size={12} /> CLEAR TIME</span>
               <span className="font-black text-cyan-300">{formatCombatDuration(durationSecs)}</span>
             </div>
             <div className="rounded-lg border border-amber-500/20 bg-amber-500/10 p-2.5">
@@ -113,9 +111,9 @@ export default function StoryRewards({
         {/* Proceed Button */}
         <button
           autoFocus onClick={onProceed}
-          className="w-full p-3.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs uppercase tracking-widest rounded-xl transition-all cursor-pointer shadow-lg shadow-amber-500/10 hover:scale-[1.02] active:scale-95 shrink-0"
+          className="battle-result-action w-full min-h-11 p-3.5 font-black text-xs uppercase transition-colors cursor-pointer shrink-0 flex items-center justify-center gap-2"
         >
-          Confirm & Proceed
+          Confirm & Proceed <ArrowRight size={15} />
         </button>
       </motion.div>
     </div>

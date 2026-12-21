@@ -6206,33 +6206,33 @@ export default function CombatArena({
         {weatherAnnouncement && (
           <div className="absolute top-[18%] left-1/2 -translate-x-1/2 z-[35] pointer-events-none select-none text-center px-4 w-full max-w-[92vw]">
             <div
-              className={`inline-flex flex-col items-center rounded-xl border bg-black/55 px-5 py-3 backdrop-blur-md shadow-2xl weather-announcement-pop ${
-                weatherAnnouncement.rarity === 'Legendary' ? 'border-red-300/70' : weatherAnnouncement.rarity === 'Rare' ? 'border-purple-300/60' : 'border-white/20'
-              }`}
-              style={{ boxShadow: `0 0 30px ${weatherAnnouncement.color}66` }}
+              className="battle-weather-strip weather-announcement-pop"
+              style={{ '--weather-ink': weatherAnnouncement.color } as React.CSSProperties}
             >
+              {currentWeather === 'Sunny' ? <Sun /> : currentWeather === 'Snow' ? <Snowflake /> : currentWeather === 'Thunderstorm' ? <CloudLightning /> : <Sparkles />}
+              <div>
               <span
-                className="text-base md:text-2xl font-black uppercase tracking-[0.24em] font-display leading-tight"
+                className="battle-weather-strip__title"
                 style={{ color: weatherAnnouncement.color }}
               >
                 {weatherAnnouncement.title}
               </span>
-              <span className="text-[10px] md:text-sm text-white font-black uppercase tracking-widest mt-1">
+              <span className="battle-weather-strip__detail">
                 {weatherAnnouncement.subtitle}
               </span>
+              </div>
             </div>
           </div>
         )}
         {comboCount >= 2 && (
           <div className="battle-combo absolute z-30 pointer-events-none select-none">
             <div
-              className={`rounded-full border bg-black/55 backdrop-blur-md ${isMobile ? 'px-2.5 py-1' : 'px-3 py-1.5'} text-center shadow-xl ${
+              className={`battle-combo__counter ${isMobile ? 'px-2.5 py-1' : 'px-3 py-1.5'} text-center ${
                 comboPulse ? 'combo-pulse-badge' : ''
               }`}
               style={{
-                borderColor: comboPulse?.color || 'rgba(255,255,255,0.2)',
-                boxShadow: comboPulse ? `0 0 24px ${comboPulse.color}77` : '0 0 16px rgba(15,23,42,0.7)'
-              }}
+                '--combo-ink': comboPulse?.color || '#78ddea',
+              } as React.CSSProperties}
             >
               <div className={`${isMobile ? 'text-[15px]' : 'text-xl'} font-black font-display tracking-wider text-white leading-none`}>
                 {comboCount}
@@ -6296,10 +6296,10 @@ export default function CombatArena({
 
         {/* ROGUE DUNGEON ROOM CLEAR OVERLAY */}
         {dungeonVictory && (
-          <div className="battle-room-clear absolute inset-0 bg-slate-950/80 backdrop-blur-md flex items-center justify-center z-55">
-            <div className="bg-slate-900 border-2 border-emerald-500 rounded-xl p-8 max-w-sm w-full text-center space-y-6 shadow-[0_0_50px_rgba(16,185,129,0.3)]">
-              <div className="w-16 h-16 bg-emerald-500/10 rounded-full flex items-center justify-center border border-emerald-400 mx-auto">
-                <Trophy className="w-8 h-8 text-emerald-400 animate-bounce" />
+          <div className="battle-room-clear absolute inset-0 bg-slate-950/90 flex items-center justify-center z-55 p-3" role="dialog" aria-modal="true" aria-label="Room cleared">
+            <div className="battle-result-panel battle-result-panel--ruins p-8 max-w-sm w-full text-center space-y-6">
+              <div className="battle-result__crest w-16 h-16 flex items-center justify-center mx-auto">
+                <Trophy className="w-8 h-8 text-emerald-400" />
               </div>
               <h3 className="text-2xl font-black text-emerald-400 font-display tracking-widest uppercase">
                 Room {dungeonRoomIdx + 1} cleared
@@ -6321,7 +6321,7 @@ export default function CombatArena({
                     onDungeonBattleEnd(true, finalPartyHp, finalPartyUlt);
                   }
                 }}
-                className="w-full p-3 bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-black text-xs uppercase tracking-widest rounded-lg cursor-pointer transition-colors shadow-lg shadow-emerald-950/50"
+                className="battle-result-action w-full min-h-11 p-3 font-black text-xs uppercase cursor-pointer transition-colors"
               >
                 Return to Ruins
               </button>
@@ -6693,16 +6693,16 @@ export default function CombatArena({
         {/* Countdown display timer overlay */}
         <AnimatePresence>
           {countdownValue !== null && (
-            <div className="absolute inset-0 bg-slate-950/40 flex items-center justify-center z-50 pointer-events-none select-none">
+          <div className="battle-countdown absolute inset-0 flex items-center justify-center z-50 pointer-events-none select-none">
               <motion.div
                 key={countdownValue}
-                initial={{ opacity: 0, scale: 0.3 }}
-                animate={{ opacity: 1, scale: 1.5 }}
-                exit={{ opacity: 0, scale: 2 }}
+                initial={{ opacity: 0, scale: motionIntensity > 0 ? 0.92 : 1 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0 }}
                 transition={{ duration: 0.8 }}
-                className="text-center font-display font-black text-7xl md:text-9xl text-indigo-400 drop-shadow-[0_0_25px_rgba(99,102,241,0.65)]"
+                className="battle-countdown__seal"
               >
-                {countdownValue}
+                <span>{countdownValue}</span>
               </motion.div>
             </div>
           )}

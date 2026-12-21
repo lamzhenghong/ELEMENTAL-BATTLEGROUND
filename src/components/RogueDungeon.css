@@ -83,6 +83,15 @@
 .ruins-map svg { border: 1px solid #28364b; border-radius: 50%; width: min(100%, 30px); height: auto; padding: 5px; }
 .ruins-map li[data-cleared=true] svg { border-color: #0d755b; color: #30d6a0; }
 .ruins-map li[aria-current] svg { color: #06151f; background: #71e5ff; border-color: #cff6ff; box-shadow: 0 0 10px #00d9ff55; }
+.ruins-map li[data-cleared=true]:not(:last-child)::after { background: #30b993; }
+.ruins-map li[aria-current]::before {
+  content: ""; position: absolute; width: 34px; aspect-ratio: 1;
+  border: 1px solid #8deaff72; transform: rotate(45deg); pointer-events: none;
+}
+.ruins-map li[aria-current] svg { position: relative; }
+.ruins-room[data-event="blessing"] { border-top: 2px solid #bd9fff; }
+.ruins-room[data-event="boss"] { border-top: 2px solid #ff9d76; }
+.ruins-room[data-event="rest"] { border-top: 2px solid #83edcd; }
 .ruins-room {
   flex: 1; min-height: 260px; padding: 24px;
   display: grid; align-items: center;
@@ -111,6 +120,7 @@
   .ruins-blessings { font-size: 11px; }
   .ruins-map ol { margin-top: 6px; }
   .ruins-map svg { width: min(100%, 25px); padding: 4px; }
+  .ruins-map li[aria-current]::before { width: 24px; }
   .ruins-room { padding: 12px; min-height: 164px; }
   .ruins-room h4 { font-size: 16px; }
   .ruins-room button { padding: 8px 6px; }

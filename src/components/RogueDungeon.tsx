@@ -7,7 +7,7 @@ import ElementSigil from './ElementSigil';
 import './RogueDungeon.css';
 import { 
   Trophy, ShieldAlert, Sparkles, Heart, Zap, Play, ArrowRight, Award,
-  Check, Crown, Swords, Sword,
+  Check, Crown, Swords, Sword, Gem, Coins,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { AetheriaAudioEngine } from '../utils/audio';
@@ -141,17 +141,13 @@ export default function RogueDungeon({
       : getImprovedClearTime(fastestClearSecs, completedRunDurationSecs);
     const bestClearSecs = improvedClearTime ?? fastestClearSecs ?? completedRunDurationSecs;
     return (
-      <div className="bg-[#0b0f19]/85 border border-white/10 rounded-xl p-8 max-w-lg mx-auto text-center space-y-6 shadow-[0_10px_40px_rgba(0,0,0,0.65)] backdrop-blur-md">
-        <div className={`w-20 h-20 rounded-full flex items-center justify-center border-2 mx-auto ${
-          isWin ? 'bg-amber-500/10 border-amber-400 shadow-[0_0_35px_rgba(245,158,11,0.25)]' : 'bg-red-500/10 border-red-500 shadow-[0_0_35px_rgba(239,68,68,0.25)]'
-        }`}>
-          {isWin ? <Award className="w-10 h-10 text-amber-400" /> : <ShieldAlert className="w-10 h-10 text-red-500 animate-pulse" />}
+        <div className="battle-result-panel ruins-finale p-6 max-w-lg mx-auto text-center space-y-5" data-victory={isWin}>
+          <div className="battle-result__crest w-16 h-16 flex items-center justify-center mx-auto">
+            {isWin ? <Award className="w-8 h-8" /> : <ShieldAlert className="w-8 h-8" />}
         </div>
 
         <div className="space-y-1">
-          <h3 className={`text-2xl font-black font-display tracking-widest uppercase ${
-            isWin ? 'text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-yellow-300' : 'text-red-500'
-          }`}>
+            <h3 className="ruins-finale__title text-2xl font-black uppercase">
             {isWin ? 'Ruins cleared' : 'Run ended'}
           </h3>
           <p className="text-slate-400 text-xs font-mono uppercase tracking-wide">
@@ -163,8 +159,8 @@ export default function RogueDungeon({
           <div className="border border-white/5 bg-slate-950/50 p-4 rounded-xl space-y-3 font-mono">
             <span className="text-[10px] text-slate-500 uppercase block font-black border-b border-white/5 pb-1">Clear bonus</span>
             <div className="flex justify-around text-xs">
-              <span className="text-amber-400 font-extrabold flex items-center gap-1">💎 +500 GEMS</span>
-              <span className="text-yellow-500 font-extrabold flex items-center gap-1">🪙 +20,000 MORA</span>
+                <span className="text-cyan-300 font-extrabold flex items-center gap-1"><Gem size={15} /> +500 GEMS</span>
+                <span className="text-yellow-500 font-extrabold flex items-center gap-1"><Coins size={15} /> +20,000 MORA</span>
             </div>
             {completedRunDurationSecs !== null && (
               <div className="grid grid-cols-2 gap-2 text-left text-[10px]">
