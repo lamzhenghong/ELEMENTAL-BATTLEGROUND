@@ -13,7 +13,7 @@ import { getCharacterBg } from '../data/heroArtwork';
 import { PLAYABLE_CHARACTERS } from '../data/characters';
 import { WEAPONS_DATABASE } from '../data/weapons';
 import { ElementType, Weapon } from '../types';
-import { Sparkles, User, Gem, History, RefreshCw, Star, X, Info, Sword, Check, Axe, BowArrow, WandSparkles, MoveUpRight } from 'lucide-react';
+import { Sparkles, User, Gem, History, RefreshCw, Star, X, Info, Sword, Check, Axe, BowArrow, WandSparkles, MoveUpRight, Coins, BookOpen } from 'lucide-react';
 import { AetheriaAudioEngine } from '../utils/audio';
 import type { LanguageType } from '../utils/i18n';
 import { DAY_MS, getLimitedCharacterBannerForTime, getStandardFiveStarCharacters } from '../utils/limitedBanners';
@@ -32,7 +32,7 @@ import {
   getDuplicateWeaponMoraRefund,
   getWishCost,
   isFiveStarRoll,
-  isFourStarRoll
+  isFourStarRoll, summarizeWishResults
 } from '../utils/gachaEconomy';
 
 type PullResult = {
@@ -46,6 +46,19 @@ type PullResult = {
 };
 
 const weaponIcons = { Sword, Claymore: Axe, Bow: BowArrow, Catalyst: WandSparkles, Polearm: MoveUpRight };
+
+function SummonReceipt({ results, count }: { results: PullResult[]; count: 1 | 10 }) {
+  const total = summarizeWishResults(results);
+  return (
+    <div className="summon-receipt" aria-label="Summon reward summary">
+      <span><Gem aria-hidden="true" /> <strong>{getWishCost(count).toLocaleString()}</strong> Gems spent</span>
+      {total.heroes > 0 && <span><User aria-hidden="true" /> <strong>{total.heroes}</strong> New {total.heroes === 1 ? 'hero' : 'heroes'}</span>}
+      {total.weapons > 0 && <span><Sword aria-hidden="true" /> <strong>{total.weapons}</strong> New {total.weapons === 1 ? 'weapon' : 'weapons'}</span>}
+      {total.mora > 0 && <span><Coins aria-hidden="true" /> <strong>+{total.mora.toLocaleString()}</strong> Mora</span>}
+      {total.wit > 0 && <span><BookOpen aria-hidden="true" /> <strong>+{total.wit}</strong> Hero's Wit</span>}
+    </div>
+  );
+}
 
 interface GachaSimulatorProps {
   aetherGems: number;
@@ -456,9 +469,7 @@ export default function GachaSimulator({
                 );
               })}
             </div>
-            {currentPullResults.some(item => item.isCharacter && !item.isNew) && (
-              <p>Each duplicate hero also grants 5 Hero's Wit and 2,000 Mora.</p>
-            )}
+            <SummonReceipt results={currentPullResults} count={lastPullCount} />
             <footer>
               <button type="button" className="summon-again" onClick={() => executeWishPulls(lastPullCount)}
                 disabled={pulling || aetherGems < getWishCost(lastPullCount)}>

@@ -62,6 +62,7 @@ import { getStandardFiveStarCharacters } from './utils/limitedBanners';
 import { SPECIAL_ULTIMATE_UNLOCK_LEVEL } from './utils/specialUltimates';
 import { assignUniqueWeaponOwner, equipAvailableStarter, normalizeUniqueEquippedWeapons } from './utils/equipmentRules';
 import { creditMaterial } from './utils/materialInventory';
+import { DUPLICATE_HERO_REWARD } from './utils/gachaEconomy';
 import { getActivePartyResonances } from './utils/partyResonance';
 import { unlockNextPortraitTier } from './utils/portraitEffects';
 import mainMenuVideo from '../assets/main_menu_bg.mp4';
@@ -1203,8 +1204,8 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
             ...currentPortraits,
             [id]: nextLvl
           },
-          inventoryItems: creditMaterial(prev.inventoryItems, 'char_xp', 5),
-          mora: prev.mora + 2000
+          inventoryItems: creditMaterial(prev.inventoryItems, 'char_xp', DUPLICATE_HERO_REWARD.wit),
+          mora: prev.mora + DUPLICATE_HERO_REWARD.mora
         });
         return checkQuestProgress(updated, 'mora_hoard', updated.mora);
       }

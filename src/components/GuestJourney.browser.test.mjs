@@ -291,6 +291,17 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
         await hit(ten);
         await button('Confirm acquisitions').waitFor();
         assert.equal(await dialog.locator('.summon-card').count(), 10);
+        const receipt = dialog.locator('.summon-receipt');
+        assert.match(await receipt.innerText(), /1,440\s+Gems spent/);
+        const granted = await save();
+        const totals = (await receipt.innerText()).replace(/\s+/g, ' ');
+        const receivedMora = granted.mora - before.mora;
+        const receivedWit = (granted.inventoryItems.find(item => item.type === 'char_xp')?.count ?? 0)
+          - (before.inventoryItems.find(item => item.type === 'char_xp')?.count ?? 0);
+        if (receivedMora > 0) assert.ok(totals.includes('+' + receivedMora.toLocaleString() + ' Mora'), totals);
+        else assert.ok(!totals.includes(' Mora'), totals);
+        if (receivedWit > 0) assert.ok(totals.includes('+' + receivedWit + " Hero's Wit"), totals);
+        else assert.ok(!totals.includes("Hero's Wit"), totals);
         assert.equal(await page.locator('[data-menu-feedback]').evaluate(el => el.inert), true);
         await hit(button('Confirm acquisitions'));
         assert.equal(await ten.evaluate(el => el === document.activeElement), true);

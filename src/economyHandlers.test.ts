@@ -14,6 +14,7 @@ import { applyQuestClaims } from './utils/questRewards';
 import { recordGrantEarnings } from './utils/economyGrants';
 import { tryLevelUpCharacter } from './utils/characterProgression';
 import { creditMaterial } from './utils/materialInventory';
+import { DUPLICATE_HERO_REWARD } from './utils/gachaEconomy';
 import { unlockNextPortraitTier } from './utils/portraitEffects';
 import { PLAYABLE_CHARACTERS } from './data/characters';
 import { getShopForOffer, getShopHour, refreshShopForHour } from './utils/shopRotation';
@@ -42,7 +43,7 @@ function game(save = createInitialSaveState()) {
   const callbacks = app({
     ...equipmentRules, ...artifactFusion, getStandardFiveStarCharacters,
     showInGameAlert: noop, AetheriaAudioEngine: { playWaveClear: noop },
-    triggerSaveUpdate: update, checkQuestProgress, applyQuestClaims, unlockNextPortraitTier, recordGrantEarnings, creditMaterial,
+    triggerSaveUpdate: update, checkQuestProgress, applyQuestClaims, unlockNextPortraitTier, recordGrantEarnings, creditMaterial, DUPLICATE_HERO_REWARD,
     PLAYABLE_CHARACTERS, saveState: save, setPullHistory: noop, createRewardRevealEvent: noop,
     enqueueRewardReveal: noop, beginRewardTransaction: () => ({}),
   });
