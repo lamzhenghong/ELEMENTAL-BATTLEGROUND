@@ -87,6 +87,7 @@ export interface CombatCharacter {
   critRate: number;
   critDmg: number;
   skillCooldownRemaining: number;
+  skillCooldownDuration?: number;
   ultimateEnergy: number; // 0 - 100
   ultimateMaxEnergy: number; // 80 or similar
   skills: {

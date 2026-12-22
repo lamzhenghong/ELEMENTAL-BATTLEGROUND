@@ -13,6 +13,7 @@ interface MobileControlsProps {
   onParryEnd?: (cancelled: boolean) => void;
   isParrying: boolean;
   skillCooldown: number;
+  skillRecharge?: number;
   dodgeCooldown: number;
   stamina: number;
   parryCooldown: number;
@@ -31,6 +32,7 @@ export default function MobileControls({
   onParryEnd,
   isParrying,
   skillCooldown,
+  skillRecharge = skillCooldown > 0 ? 0 : 100,
   dodgeCooldown,
   stamina,
   parryCooldown,
@@ -95,23 +97,26 @@ export default function MobileControls({
         type="button" aria-label="Skill"
         data-control="skill"
         data-cooling={skillCooldown > 0}
+        data-ready={skillCooldown <= 0}
+        title={skillCooldown > 0 ? `Skill cooldown: ${Math.ceil(skillCooldown)}s` : 'Skill ready'}
         onClick={e => { if (!e.detail) onSkill(); }}
         disabled={skillCooldown > 0}
         className="pointer-events-auto fixed rounded-full flex flex-col items-center justify-center active:scale-95 transition-colors cursor-pointer border overflow-hidden bg-[#0d131f]/80 disabled:border-white/15 z-20"
         style={{
           width: '44px',
           height: '44px',
-          borderColor: skillCooldown > 0 ? 'rgba(255,255,255,0.05)' : `${elemColor}80`,
+          borderColor: `${elemColor}80`,
           color: skillCooldown > 0 ? '#64748b' : elemColor,
           boxShadow: skillCooldown > 0 ? 'none' : `0 0 15px ${elemColor}40, inset 0 0 8px ${elemColor}15`,
           touchAction: 'none',
           ...layoutStyles.skill,
         }}
       >
-        <Zap className="w-4 h-4" />
+        <span className="mobile-skill-charge" aria-hidden="true" style={{ '--charge': `${skillRecharge}%`, '--skill-ink': elemColor } as React.CSSProperties} />
+        <Zap className="w-4 h-4 relative" />
         <span className="text-[9px] font-bold mt-0.5 leading-none">SKILL</span>
         {skillCooldown > 0 && (
-          <div className="absolute inset-0 bg-[#0d131f]/90 flex items-center justify-center text-xs font-mono font-black text-red-400">
+          <div className="absolute inset-1 rounded-full bg-[#0d131f]/90 flex items-center justify-center text-xs font-mono font-black text-slate-100">
             {Math.ceil(skillCooldown)}s
           </div>
         )}

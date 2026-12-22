@@ -2463,6 +2463,7 @@ export default function CombatArena({
         return { 
           ...c, 
           skillCooldownRemaining: sacrificialReset ? 0 : skillCdMax,
+          skillCooldownDuration: sacrificialReset ? 0 : skillCdMax,
           sacrificialCooldown: sacrificialReset ? (weaponEffect?.sacrificialCooldownSeconds ?? 0) * 60 : c.sacrificialCooldown,
           debateClubTimer: debateTimerVal,
         };
@@ -6024,6 +6025,8 @@ export default function CombatArena({
   const activeSkillCooldown = activeChar?.id === 'raijin' && isPortraitTierActive(activeChar.portraitLevel ?? 0, 3)
     && portraitCombatRef.current.raijinSkillRecastAvailable && portraitCombatRef.current.raijinSkillRecastWindow > 0
       ? 0 : activeChar?.skillCooldownRemaining ?? 0;
+  const skillCooldownDuration = activeChar?.skillCooldownDuration ?? activeSkillCooldown;
+  const skillRecharge = skillCooldownDuration > 0 ? Math.max(0, Math.min(100, 100 * (1 - activeSkillCooldown / skillCooldownDuration))) : 100;
   const venueArt = useMemo(() => {
     if (!storyMode) return null;
     const background = getStoryScene(storyStageId, 'before', storyChoiceSelections).backgroundId;
@@ -6751,8 +6754,11 @@ export default function CombatArena({
                 <i className="battle-dash-charge" data-low={stamina < 20} style={{ width: `${stamina}%` }} aria-hidden="true" />
               </button>
               <button type="button" aria-label="Skill" title="Skill [E]" className="battle-skill"
+                data-cooling={activeSkillCooldown > 0} data-ready={activeSkillCooldown <= 0}
+                style={{ '--skill-ink': activeChar ? getElementColorHex(activeChar.element) : '#b6b9ff' } as React.CSSProperties}
                 disabled={activeSkillCooldown > 0} onClick={() => triggerElementalSkill()}>
                 <Zap /><span>{activeSkillCooldown > 0 ? `${activeSkillCooldown.toFixed(1)}s` : <>Skill <kbd>E</kbd></>}</span>
+                <i className="battle-skill-charge" style={{ width: `${skillRecharge}%` }} aria-hidden="true" />
               </button>
             </div>
             <div className="battle-actions__burst" data-testid="story-burst-special-row">
@@ -6826,6 +6832,7 @@ export default function CombatArena({
             onParryEnd={cancelled => releaseParry(cancelled)}
             isParrying={isParrying}
             skillCooldown={activeSkillCooldown}
+            skillRecharge={skillRecharge}
             dodgeCooldown={dodgeCd}
             stamina={stamina}
             parryCooldown={parryCd}
