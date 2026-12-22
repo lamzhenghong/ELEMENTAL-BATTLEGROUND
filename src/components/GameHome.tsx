@@ -127,6 +127,7 @@ const GameHome = ({
       <div className="journey-home__actions">
         {actions.map(({ label, icon: Icon, onClick, lockedAt, color }) => (
           <button key={label} type="button" onClick={onClick}
+            aria-label={label}
             className="group flex items-center text-left hover:bg-white/10 transition-colors"
             title={lockedAt ? `Unlocks at player level ${lockedAt}` : label}>
             <Icon className={`shrink-0 ${lockedAt ? 'text-slate-400' : color}`} />

@@ -94,8 +94,12 @@ function useReducedMotionPreference() {
 
     const updatePreference = () => setReducedMotion(query.matches);
     updatePreference();
-    query.addEventListener('change', updatePreference);
-    return () => query.removeEventListener('change', updatePreference);
+    if (query.addEventListener) {
+      query.addEventListener('change', updatePreference);
+      return () => query.removeEventListener('change', updatePreference);
+    }
+    query.addListener?.(updatePreference);
+    return () => query.removeListener?.(updatePreference);
   }, []);
 
   return reducedMotion;

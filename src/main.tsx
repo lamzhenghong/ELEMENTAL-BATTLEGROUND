@@ -9,7 +9,9 @@ import './components/combat/BattleCinematic.css';
 import './components/ui/ReleasePolish.css';
 import { GAME_BUILD, GAME_VERSION } from './config/gameVersion';
 import { getInitialScreen } from './utils/gameUpdate';
+import { installMediaQueryCompatibility } from './utils/mediaQueryCompatibility';
 
+installMediaQueryCompatibility(window);
 console.log(`Elemental Battleground v${GAME_VERSION} (${GAME_BUILD})`);
 
 const CharacterKitTestPage = lazy(() => import('./components/CharacterKitTestPage.tsx'));

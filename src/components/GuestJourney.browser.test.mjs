@@ -233,6 +233,17 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
       try {
         const page = await context.newPage();
         page.setDefaultTimeout(25_000);
+        if (mobile) await page.addInitScript(() => {
+          const original = window.matchMedia.bind(window);
+          window.matchMedia = query => {
+            const result = original(query);
+            Object.defineProperties(result, {
+              addEventListener: { value: undefined, configurable: true },
+              removeEventListener: { value: undefined, configurable: true },
+            });
+            return result;
+          };
+        });
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
         const hit = locator => mobile ? locator.tap() : locator.click();
@@ -245,6 +256,7 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
         await page.getByText(/CONNECTING MATRIX/).waitFor({ state: 'hidden' });
         await hit(button(/start game/i));
         await page.getByRole('region', { name: 'Game home' }).waitFor();
+        await page.getByRole('region', { name: 'Game home' }).getByRole('button', { name: 'Combat Arena', exact: true }).waitFor();
         const settingsButton = button('Settings Panel');
         await hit(settingsButton);
         const settings = page.getByRole('dialog', { name: 'Settings' });
