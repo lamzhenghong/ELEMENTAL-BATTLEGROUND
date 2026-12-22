@@ -1,5 +1,5 @@
 import React from 'react';
-import { Star, Trophy, CheckCircle2, Clock3, ArrowRight } from 'lucide-react';
+import { Star, Trophy, CheckCircle2, Clock3, ArrowRight, CircleX } from 'lucide-react';
 import type { getStoryPayout } from '../utils/storySettlement';
 import StoryPayout from './StoryPayout';
 import { motion, useReducedMotion } from 'motion/react';
@@ -55,7 +55,7 @@ export default function StoryRewards({
 
           {/* Stars calculation display */}
           <div className="battle-result__goals bg-black/45 p-4 rounded-xl border border-white/5 space-y-3">
-            <div className="flex justify-center gap-2">
+            <div className="flex justify-center gap-2" aria-label={`${starsEarned} of 3 stars earned`}>
               {[1, 2, 3].map((s) => (
                 <Star
                   key={s}
@@ -76,13 +76,15 @@ export default function StoryRewards({
               </div>
               <div className="flex items-center justify-between text-slate-300">
                 <span>No fallen heroes</span>
-                <span className={deathsCount === 0 ? 'text-emerald-400 font-bold uppercase' : 'text-slate-500 uppercase'}>
+                <span className={`inline-flex items-center gap-1 ${deathsCount === 0 ? 'text-emerald-400 font-bold uppercase' : 'text-slate-300 uppercase'}`}>
+                  {deathsCount === 0 ? <CheckCircle2 size={12} aria-hidden="true"/> : <CircleX size={12} aria-hidden="true"/>}
                   {deathsCount === 0 ? 'SUCCESS' : `FAILED (${deathsCount} KO)`}
                 </span>
               </div>
               <div className="flex items-center justify-between text-slate-300">
                 <span>Under 1 minute</span>
-                <span className={durationSecs < 60 ? 'text-emerald-400 font-bold uppercase' : 'text-slate-500 uppercase'}>
+                <span className={`inline-flex items-center gap-1 ${durationSecs < 60 ? 'text-emerald-400 font-bold uppercase' : 'text-slate-300 uppercase'}`}>
+                  {durationSecs < 60 ? <CheckCircle2 size={12} aria-hidden="true"/> : <CircleX size={12} aria-hidden="true"/>}
                   {durationSecs < 60 ? `SUCCESS (${durationSecs}s)` : `FAILED (${durationSecs}s)`}
                 </span>
               </div>

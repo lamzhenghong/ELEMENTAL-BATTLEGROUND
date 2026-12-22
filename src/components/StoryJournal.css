@@ -24,6 +24,12 @@
 .story-dialogue__text { color: #edf2fa; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; max-height: min(34dvh, 220px); overflow-y: auto; }
 .story-dialogue__advance { align-self: flex-end; min-height: 44px; min-width: 44px; flex-shrink: 0; display: grid; place-items: center; color: #ffda82; border: 1px solid #ffda8245; border-radius: 4px; background: #111c28; cursor: pointer; }
 .story-dialogue__advance:hover, .story-dialogue__skip:hover { border-color: #ffe6a9; }
+.story-dialogue__panel:active { border-top-color:#fff0c3; }
+.story-dialogue__advance[data-ready=true] { background:#ffcf68; color:#151005; border-color:#ffe1a0; }
+.story-dialogue__advance[data-ready=true] svg { transition:translate 140ms ease; }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .story-dialogue__advance[data-ready=true]:hover svg { translate:3px 0; }
+}
 .story-choice-panel { background: #08111df5; border-top: 2px solid #ffd780; box-shadow: 0 12px 36px #0007; overscroll-behavior: contain; }
 .story-choice-panel h2 { color: #fff3d6; font-family: Georgia, serif; line-height: 1.3; }
 .story-choice-option { background: #111e2b; border-color: #8ad9e545; border-radius: 5px; }

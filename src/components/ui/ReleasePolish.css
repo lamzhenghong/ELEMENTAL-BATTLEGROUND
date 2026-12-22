@@ -111,6 +111,7 @@
   color: var(--result-ink); font-family: Georgia, serif; letter-spacing: 0;
 }
 .battle-result__goals, .battle-result__time > div { border-radius: 5px; }
+.battle-result__goals > div:last-child span svg { width:12px; height:12px; flex-shrink:0; }
 .battle-result__time > div > span:last-child { font-variant-numeric: tabular-nums; font-size: 1.25em; }
 .battle-result-action { background: var(--result-ink); color: #08101c; border: 1px solid #ffffff40; border-radius: 5px; }
 .battle-result-action:hover { background: color-mix(in srgb, var(--result-ink) 78%, white); }

@@ -5,6 +5,7 @@ import { useReducedMotion } from 'motion/react';
 import { PLAYABLE_CHARACTERS } from '../data/characters';
 import HeroPortrait from './ui/HeroPortrait';
 import ElementSigil from './ElementSigil';
+import { AetheriaAudioEngine } from '../utils/audio';
 
 export interface StoryDialogueLine {
   speaker: string;
@@ -25,8 +26,8 @@ interface StoryDialogueProps {
 
 export default function StoryDialogue({ line, onNext, onSkip, immediateText = false }: StoryDialogueProps) {
   const reducedMotion = useReducedMotion() || immediateText;
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [isTyping, setIsTyping] = useState(true);
+  const [currentIndex, setCurrentIndex] = useState(reducedMotion ? line.text.length : 0);
+  const [isTyping, setIsTyping] = useState(!reducedMotion);
 
   // Typewriter effect
   useEffect(() => {
@@ -99,7 +100,10 @@ export default function StoryDialogue({ line, onNext, onSkip, immediateText = fa
         </button>
 
         {/* dialogue box frame */}
-        <div className={`story-dialogue__panel ${elemStyles.border}`} onClick={handleBoxClick}>
+        <div className={`story-dialogue__panel ${elemStyles.border}`} onClick={() => {
+          AetheriaAudioEngine.playClick();
+          handleBoxClick();
+        }}>
           {/* Left Speaker Portrait */}
           {line.portraitSide !== 'right' && (
             portrait
@@ -126,6 +130,7 @@ export default function StoryDialogue({ line, onNext, onSkip, immediateText = fa
 
           {/* Indicator that text is done */}
           <button type="button" className="story-dialogue__advance" onClick={event => { event.stopPropagation(); handleBoxClick(); }}
+            data-ready={!isTyping}
             aria-label={isTyping ? 'Complete dialogue text' : 'Next dialogue'}>
             <ChevronRight size={22} aria-hidden="true" />
           </button>
