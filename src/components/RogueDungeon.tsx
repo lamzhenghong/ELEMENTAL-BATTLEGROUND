@@ -338,6 +338,7 @@ export default function RogueDungeon({
                           return (
                             <button
                               key={bName}
+                              data-feedback-cue="confirm"
                               onClick={() => handleSelectBuff(bName)}
                               className="bg-black/45 hover:bg-slate-900 border border-white/5 hover:border-indigo-500/40 p-4 rounded-xl text-center space-y-2 flex flex-col justify-between items-center transition-all duration-300 hover:scale-[1.03] active:scale-95 cursor-pointer group"
                             >
@@ -366,6 +367,7 @@ export default function RogueDungeon({
 
                           <div className="grid grid-cols-1 gap-3 w-full">
                             <button
+                              data-feedback-cue="confirm"
                               onClick={() => handleRestChoice('heal')}
                               className="bg-black/45 hover:bg-[#0c1912] border border-white/5 hover:border-emerald-500/40 p-4 rounded-xl flex items-center gap-4 transition-all duration-300 active:scale-95 cursor-pointer group"
                             >
@@ -379,6 +381,7 @@ export default function RogueDungeon({
                             </button>
 
                             <button
+                              data-feedback-cue="confirm"
                               onClick={() => handleRestChoice('ult')}
                               className="bg-black/45 hover:bg-[#1a140b] border border-white/5 hover:border-amber-500/40 p-4 rounded-xl flex items-center gap-4 transition-all duration-300 active:scale-95 cursor-pointer group"
                             >
@@ -470,11 +473,11 @@ export default function RogueDungeon({
                 You will leave room {currentRoomIdx + 1} and lose this run's blessings. Rewards from cleared rooms are yours to keep.
               </p>
               <div className="grid grid-cols-2 gap-3">
-                <button autoFocus type="button" onClick={() => setShowAbandonConfirm(false)}
+                <button autoFocus type="button" data-feedback-cue="cancel" onClick={() => setShowAbandonConfirm(false)}
                   className="min-h-11 rounded border border-white/20 text-xs font-bold uppercase text-slate-100 hover:bg-white/10">
                   Cancel
                 </button>
-                <button type="button" onClick={() => {
+                <button type="button" data-feedback-cue="confirm" onClick={() => {
                   setShowAbandonConfirm(false);
                   changeRun(null);
                   onBackToMenu();
@@ -501,7 +504,7 @@ export default function RogueDungeon({
           <div><dt><Sparkles /> Blessings</dt><dd>5 &amp; 10</dd></div>
         </dl>
         <div className="ruins-cta">
-          <button type="button" onClick={handleStartRun} disabled={!partyIds.length}>
+          <button type="button" data-feedback-cue="confirm" onClick={handleStartRun} disabled={!partyIds.length}>
             <Play size={17} fill="currentColor" />
             {partyIds.length ? 'Enter the ruins' : 'Select a party first'}
           </button>

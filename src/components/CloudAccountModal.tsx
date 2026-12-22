@@ -60,8 +60,9 @@ export function CloudSyncPanel({
         </div>
         {busy && <Loader2 className="h-5 w-5 shrink-0 animate-spin text-cyan-300" />}
       </div>
-      <button type="button" onClick={() => void onManualSync()} disabled={blocked || busy || syncStatus === 'conflict'} className="min-h-12 w-full rounded-lg bg-cyan-400 px-4 text-xs font-black uppercase tracking-wider text-slate-950 disabled:opacity-50">
-        SYNCHRONIZE NOW
+      <button type="button" data-feedback-cue="confirm" aria-busy={busy} onClick={() => void onManualSync()} disabled={blocked || busy || syncStatus === 'conflict'} className="min-h-12 w-full rounded-lg bg-cyan-400 px-4 text-xs font-black uppercase tracking-wider text-slate-950 disabled:opacity-50 flex items-center justify-center gap-2">
+        {busy && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}
+        {busy ? 'SYNCHRONIZING' : blocked ? 'SAVING PAUSED' : syncStatus === 'conflict' ? 'RESOLVE SAVE CONFLICT' : 'SYNCHRONIZE NOW'}
       </button>
     </>
   );
@@ -348,11 +349,13 @@ export default function CloudAccountModal({
 
             <button
               type="submit"
+              data-feedback-cue="confirm"
+              aria-busy={submitting}
               disabled={submitting || !configured}
               className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-cyan-400 px-4 text-xs font-black uppercase tracking-[0.16em] text-slate-950 transition-all hover:bg-cyan-300 active:scale-[0.98] disabled:cursor-wait disabled:opacity-60"
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              {mode === 'forgot-password' ? 'SEND RESET LINK' : mode === 'update-password' ? 'SAVE NEW PASSWORD' : title}
+              {submitting ? 'PLEASE WAIT' : mode === 'forgot-password' ? 'SEND RESET LINK' : mode === 'update-password' ? 'SAVE NEW PASSWORD' : title}
             </button>
           </form>
 

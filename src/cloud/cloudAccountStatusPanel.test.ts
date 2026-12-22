@@ -40,6 +40,10 @@ test('cloud panel distinguishes checking, saving, conflict, offline and recovery
     const markup = render(status);
     assert.ok(markup.includes(label), status);
     assert.equal(markup.includes('disabled='), disabled, status);
+    if (status === 'checking' || status === 'saving') {
+      assert.match(markup, /aria-busy="true"/);
+      assert.match(markup, /SYNCHRONIZING/);
+    }
     assert.doesNotMatch(markup, /role="alert"|Cloud sync failed/);
   }
 });
