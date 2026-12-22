@@ -59,6 +59,33 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
   const browser = await chromium.launch({ headless: true, channel: process.env.BROWSER_CHANNEL });
   t.after(() => browser.close());
+  await t.test('shared interface feedback covers dialogs, toggles and disclosures without duplicating combat actions', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(origin, { waitUntil: 'domcontentloaded' });
+      const counts = await page.evaluate(async () => {
+        const { installInterfaceFeedback } = await import('/src/utils/interfaceFeedback.ts');
+        const doc = document.implementation.createHTMLDocument('Feedback test');
+        doc.body.innerHTML = '<button><span>Confirm</span></button><button disabled>Disabled</button><div inert><button>Hidden</button></div><button aria-disabled="true">Locked</button><div class="battle-actions"><button>Strike</button></div><details><summary>Details</summary></details><input type="checkbox"><select><option>One</option></select>';
+        let count = 0;
+        const dispose = installInterfaceFeedback(doc, () => count++);
+        const results = [];
+        for (const target of doc.querySelectorAll('button, summary, input')) {
+          (target.querySelector('span') || target).dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }));
+          results.push(count);
+        }
+        doc.querySelector('select').dispatchEvent(new Event('change', { bubbles: true }));
+        results.push(count);
+        dispose();
+        doc.querySelector('button').click();
+        results.push(count);
+        return results;
+      });
+      assert.deepEqual(counts, [1, 1, 1, 1, 1, 2, 3, 4, 4]);
+    } finally {
+      await page.close();
+    }
+  });
   await t.test('title confirmation keeps focus on safe actions and restores the menu', async () => {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, reducedMotion: 'reduce' });
     try {

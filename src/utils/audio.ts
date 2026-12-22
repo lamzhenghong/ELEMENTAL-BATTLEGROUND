@@ -27,6 +27,7 @@ class AudioEngine {
   private lastImpactAt = -Infinity;
   private lastImpactPriority = -1;
   private lastMenuClickAt = -Infinity;
+  private lastRejectionAt = -Infinity;
   private isMuted: boolean = false;
   private isMusicPlaying: boolean = false;
   private foreground = true;
@@ -297,6 +298,27 @@ class AudioEngine {
     gain.connect(this.sfxGain!);
     osc.start();
     osc.stop(this.ctx.currentTime + 0.1);
+  }
+
+  public playRejectedAction() {
+    const now = performance.now();
+    if (now - this.lastRejectionAt < 240 || !this.foreground || this.isMuted || this.sfxVolScale <= 0) return;
+    this.lastRejectionAt = now;
+    this.resume();
+    if (!this.ctx || !this.sfxGain) return;
+    const start = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(520, start);
+    osc.frequency.exponentialRampToValueAtTime(270, start + 0.13);
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.linearRampToValueAtTime(0.085, start + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.15);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(start);
+    osc.stop(start + 0.16);
   }
 
   public playSlash() {

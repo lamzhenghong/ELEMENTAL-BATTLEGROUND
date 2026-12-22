@@ -1990,6 +1990,7 @@ export default function CombatArena({
     const { combatParty: currentParty, activePartyIndex: currentPartyIndex } = loopStateRef.current;
     const swapped = getActionMember(idx);
     if (!swapped || idx === currentPartyIndex) return;
+    AetheriaAudioEngine.playClick();
     combatActionQueueRef.current = clearCombatActionQueue();
     attackAnticipationRef.current = null;
     skillAnticipationRef.current = null;
@@ -2274,7 +2275,7 @@ export default function CombatArena({
         '#ef4444',
         13
       ));
-      AetheriaAudioEngine.playClick();
+      AetheriaAudioEngine.playRejectedAction();
       return;
     }
 
@@ -2485,7 +2486,7 @@ export default function CombatArena({
         '#ef4444',
         13,
       );
-      AetheriaAudioEngine.playClick();
+      AetheriaAudioEngine.playRejectedAction();
       return;
     }
     if (combatActionQueueRef.current.actions.some(action => (
@@ -2524,7 +2525,7 @@ export default function CombatArena({
         '#f59e0b',
         12
       );
-      AetheriaAudioEngine.playClick();
+      AetheriaAudioEngine.playRejectedAction();
       return;
     }
 
@@ -2697,7 +2698,7 @@ export default function CombatArena({
       now
     });
     if (!available) {
-      AetheriaAudioEngine.playClick();
+      AetheriaAudioEngine.playRejectedAction();
       return;
     }
 

@@ -47,11 +47,10 @@ import {
 } from './save/browserStorage';
 import { LOCAL_GAME_SAVE_KEY } from './cloud/cloudLocalStorage';
 import DeviceSaveNotice from './components/ui/DeviceSaveNotice';
-import { isMenuClickTarget } from './utils/menuPresentation';
 import { 
   Shield, Sparkles, Coins, HelpCircle, History, RefreshCw, Star, 
   BookOpen, Compass, Sword, Landmark, Hammer, Trophy, DollarSign, 
-  Info, Skull, LayoutGrid, X, Award, Maximize2, Minimize2, Users, Lock, Search, SlidersHorizontal, UserMinus
+  Info, Skull, LayoutGrid, X, Award, Maximize2, Minimize2, Users, Lock, Search, SlidersHorizontal, UserMinus, CheckCircle2, AlertCircle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { AetheriaAudioEngine } from './utils/audio';
@@ -774,6 +773,7 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
   useEffect(() => () => window.clearTimeout(notificationTimer.current), []);
   const showInGameAlert = useCallback((message: string, actionSolution?: string, type: 'success' | 'error' | 'info' = 'info') => {
     window.clearTimeout(notificationTimer.current);
+    if (type === 'error') AetheriaAudioEngine.playRejectedAction();
     setCustomNotification({ message, actionSolution, type });
     notificationTimer.current = window.setTimeout(() => setCustomNotification(null), type === 'error' ? 5000 : 3400);
   }, []);
@@ -2174,16 +2174,20 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
       )}
       {customNotification && !isTerminated && (
         <div role={customNotification.type === 'error' ? 'alert' : 'status'}
-          className={`pointer-events-none fixed inset-x-3 top-[max(12px,env(safe-area-inset-top))] z-[160] mx-auto w-fit max-w-[min(92vw,440px)] border-l-2 bg-[#080e18]/95 px-4 py-2.5 shadow-xl rounded-r text-[13px] leading-snug ${
+          data-feedback-kind={customNotification.type}
+          className={`game-action-notice pointer-events-none fixed inset-x-3 top-[max(12px,env(safe-area-inset-top))] z-[160] mx-auto w-fit max-w-[min(92vw,440px)] border-l-2 bg-[#080e18]/95 px-4 py-2.5 shadow-xl rounded-r text-[13px] leading-snug ${
             customNotification.type === 'error' ? 'border-rose-400 text-rose-200'
               : customNotification.type === 'success' ? 'border-emerald-400 text-emerald-200'
               : 'border-cyan-400 text-cyan-200'
           }`}
         >
+          {customNotification.type === 'error' ? <AlertCircle aria-hidden="true" /> : customNotification.type === 'success' ? <CheckCircle2 aria-hidden="true" /> : <Info aria-hidden="true" />}
+          <div className="min-w-0">
           <p className="font-bold">{customNotification.message}</p>
           {customNotification.actionSolution && (
             <p className="text-xs mt-0.5 text-slate-200">{customNotification.actionSolution}</p>
           )}
+          </div>
         </div>
       )}
       {saveProblem && <DeviceSaveNotice issue={saveProblem} onRetry={persistProgress} />}
@@ -2531,12 +2535,7 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
 
   return withTransitionHost(
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans relative antialiased leading-normal overflow-x-hidden"
-      data-menu-feedback={activeScreen !== 'arena' && activeScreen !== 'dungeon' && !storyBattleActive}
-      onClickCapture={event => {
-        if (activeScreen === 'arena' || activeScreen === 'dungeon' || storyBattleActive) return;
-        const button = (event.target as Element).closest<HTMLButtonElement>('button');
-        if (isMenuClickTarget(Boolean(button), button?.disabled ?? false, button?.getAttribute('aria-disabled') ?? null)) AetheriaAudioEngine.playClick();
-      }}>
+      data-menu-feedback={activeScreen !== 'arena' && activeScreen !== 'dungeon' && !storyBattleActive}>
       {/* Immersive Game World Backdrop Simulation gradients */}
       <div className={`absolute inset-0 bg-gradient-to-b ${activeUiTheme.backdropClass} pointer-events-none`} />
       <div className={`absolute top-0 right-1/4 w-[600px] h-[400px] ${activeUiTheme.orbOneClass} rounded-full blur-[130px] pointer-events-none`} />

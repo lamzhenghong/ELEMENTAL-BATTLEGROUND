@@ -45,6 +45,27 @@
   box-shadow: inset 0 1px 8px rgb(0 0 0 / 35%), 0 0 0 1px rgb(251 191 36 / 40%);
 }
 [data-menu-feedback="true"] button:focus-visible, .aether-main-menu button:focus-visible { outline: 2px solid #fbbf24; outline-offset: 3px; }
+/* Portalled dialogs and battle controls share the same restrained press response. */
+:is([role="dialog"], [role="alertdialog"], dialog, .battle-stage, .summon-reveal, .save-status__popover) :is(button, summary):focus-visible {
+  outline: 2px solid #ffdd8a;
+  outline-offset: 2px;
+}
+:is([role="dialog"], [role="alertdialog"], dialog, .battle-stage, .summon-reveal, .save-status__popover) :is(button, summary):not(:disabled):not([aria-disabled="true"]):active {
+  filter: brightness(1.14);
+  box-shadow: inset 0 0 0 1px #ffe1a488;
+}
+@media (hover: hover) and (pointer: fine) {
+  :is([role="dialog"], [role="alertdialog"], dialog, .battle-stage, .summon-reveal, .save-status__popover) :is(button, summary):not(:disabled):not([aria-disabled="true"]):hover {
+    filter: brightness(1.08);
+  }
+}
+:is([role="dialog"], [role="alertdialog"], dialog, .battle-stage) button:is(:disabled, [aria-disabled="true"]) { cursor: not-allowed; }
+.game-action-notice { display:flex; align-items:flex-start; gap:10px; overflow-wrap:anywhere; border-block:1px solid #d5e5ff22; border-right:1px solid #d5e5ff22; }
+.game-action-notice > svg { width:20px; height:20px; flex-shrink:0; margin-top:1px; }
+@media (prefers-reduced-motion:no-preference) {
+  .game-action-notice { animation: action-notice-enter 180ms ease-out; }
+}
+@keyframes action-notice-enter { from { opacity:0; transform:translateY(-5px); } to { opacity:1; transform:translateY(0); } }
 .menu-tab-rail { position: relative; }
 .game-header, .game-body {
   padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));

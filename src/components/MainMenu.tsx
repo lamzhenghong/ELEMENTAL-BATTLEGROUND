@@ -10,8 +10,6 @@ import {
 } from 'lucide-react';
 import VersionBadge from './ui/VersionBadge';
 import { useEffect, useRef, type ReactNode } from 'react';
-import { AetheriaAudioEngine } from '../utils/audio';
-import { isMenuClickTarget } from '../utils/menuPresentation';
 
 interface MainMenuProps {
   backgroundVideo: string;
@@ -63,10 +61,7 @@ export default function MainMenu({
     return () => { document.removeEventListener('visibilitychange', update); node.pause(); };
   }, [staticBackdrop]);
   return (
-    <div className="aether-main-menu" onClickCapture={event => {
-      const button = (event.target as Element).closest<HTMLButtonElement>('button');
-      if (isMenuClickTarget(Boolean(button), button?.disabled ?? false, button?.getAttribute('aria-disabled') ?? null)) AetheriaAudioEngine.playClick();
-    }}>
+    <div className="aether-main-menu">
       {staticBackdrop ? <img className="aether-main-menu__video" src={backgroundPoster} alt="" /> : <video
         ref={video}
         className="aether-main-menu__video"
