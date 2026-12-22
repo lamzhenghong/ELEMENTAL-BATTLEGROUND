@@ -4,8 +4,13 @@ import {
   createRewardPulseController,
   INVENTORY_FALLBACK_SELECTOR,
   normalizeRewardEvents,
+  visibleRewardPoint,
   type RewardPulseTarget,
 } from './rewardReveal';
+
+assert.deepEqual(visibleRewardPoint({ left: -20, top: 10, width: 60, height: 40 }, { width: 320, height: 200 }), { x: 20, y: 30 });
+assert.equal(visibleRewardPoint({ left: 0, top: 230, width: 40, height: 40 }, { width: 320, height: 200 }), null);
+assert.equal(visibleRewardPoint({ left: 300, top: 0, width: 0, height: 0 }, { width: 320, height: 200 }), null);
 
 const grouped = normalizeRewardEvents([
   { id: 'a', kind: 'gems', quantity: 10 },

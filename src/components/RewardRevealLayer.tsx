@@ -6,6 +6,7 @@ import {
   createRewardPulseController,
   getRewardRevealTarget,
   INVENTORY_FALLBACK_SELECTOR,
+  visibleRewardPoint,
   type RewardPulseController,
   type RewardRevealEvent,
 } from '../utils/rewardReveal';
@@ -14,6 +15,7 @@ interface RewardRevealLayerProps {
   events: readonly RewardRevealEvent[];
   onComplete: (id: string) => void;
   lowGraphics: boolean;
+  reduceMotion?: boolean;
 }
 
 interface RevealPoint {
@@ -66,8 +68,9 @@ const getViewportCenter = (): RevealPoint => ({
 
 const getCenter = (element: Element | null): RevealPoint | null => {
   if (!element) return null;
+  if (element.closest('[inert]')) return null;
   const rect = element.getBoundingClientRect();
-  return { x: rect.left + (rect.width / 2), y: rect.top + (rect.height / 2) };
+  return visibleRewardPoint(rect, { width: window.innerWidth, height: window.innerHeight });
 };
 
 const getSourceElement = (source?: string): Element | null => (
@@ -82,7 +85,10 @@ const getDestinationElement = (event: RewardRevealEvent): Element | null => (
 const measureReveal = (event: RewardRevealEvent): MeasuredRewardReveal => ({
   event,
   source: getCenter(getSourceElement(event.source)) ?? getViewportCenter(),
-  destination: getCenter(getDestinationElement(event)) ?? getViewportCenter(),
+  destination: getCenter(getDestinationElement(event)) ?? {
+    x: window.innerWidth / 2,
+    y: Math.max(32, window.innerHeight * 0.18),
+  },
 });
 
 function useReducedMotionPreference() {
@@ -105,8 +111,8 @@ function useReducedMotionPreference() {
   return reducedMotion;
 }
 
-export function RewardRevealLayer({ events, onComplete, lowGraphics }: RewardRevealLayerProps) {
-  const reducedMotion = useReducedMotionPreference();
+export function RewardRevealLayer({ events, onComplete, lowGraphics, reduceMotion = false }: RewardRevealLayerProps) {
+  const reducedMotion = useReducedMotionPreference() || reduceMotion;
   const measurements = useRef(new Map<string, MeasuredRewardReveal>());
   const completedIds = useRef(new Set<string>());
   const pulseController = useRef<RewardPulseController | null>(null);
@@ -147,7 +153,7 @@ export function RewardRevealLayer({ events, onComplete, lowGraphics }: RewardRev
     completedIds.current.add(reveal.event.id);
 
     const target = getDestinationElement(reveal.event);
-    if (target instanceof HTMLElement) {
+    if (target instanceof HTMLElement && getCenter(target)) {
       pulseController.current ??= createRewardPulseController({
         setTimeout: (callback, delay) => window.setTimeout(callback, delay),
         clearTimeout: (timer) => window.clearTimeout(timer),
@@ -161,7 +167,7 @@ export function RewardRevealLayer({ events, onComplete, lowGraphics }: RewardRev
   if (typeof document === 'undefined') return null;
 
   const layer = (
-    <div className="pointer-events-none fixed inset-0 z-[90] overflow-hidden" aria-hidden="true">
+    <div className="pointer-events-none fixed inset-0 z-[130] overflow-hidden" aria-hidden="true">
       {visibleReveals.map((reveal) => {
         const Icon = rewardIcons[reveal.event.kind];
         const xDistance = reveal.destination.x - reveal.source.x;

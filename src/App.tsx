@@ -2203,6 +2203,7 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
       <RewardRevealLayer
         events={rewardRevealQueue}
         onComplete={completeRewardReveal}
+        reduceMotion={motionIntensity === 0}
         lowGraphics={isMobile}
       />
       <AetherCoreTransition

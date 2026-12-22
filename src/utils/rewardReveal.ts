@@ -38,6 +38,18 @@ export interface RewardPulseController {
 export const INVENTORY_FALLBACK_SELECTOR: RewardRevealTarget = '[data-reward-target="inventory-fallback"]';
 export const REWARD_DESTINATION_PULSE_MS = 260;
 
+export function visibleRewardPoint(
+  rect: { left: number; top: number; width: number; height: number },
+  viewport: { width: number; height: number },
+) {
+  const left = Math.max(0, rect.left);
+  const right = Math.min(viewport.width, rect.left + rect.width);
+  const top = Math.max(0, rect.top);
+  const bottom = Math.min(viewport.height, rect.top + rect.height);
+  if (right <= left || bottom <= top) return null;
+  return { x: (left + right) / 2, y: (top + bottom) / 2 };
+}
+
 const REWARD_TARGETS: Record<RewardKind, RewardRevealTarget> = {
   mora: '[data-reward-target="mora"]',
   gems: '[data-reward-target="gems"]',

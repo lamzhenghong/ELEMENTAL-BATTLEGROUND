@@ -316,6 +316,10 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
         await login.waitFor();
         await page.keyboard.press('Tab');
         assert.ok(await login.evaluate(el => el.contains(document.activeElement)));
+        const claim = login.getByRole('button', { name: /claim now/i });
+        await hit(claim);
+        await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).loginRewardClaimedDays.includes(1), LOCAL_GAME_SAVE_KEY);
+        assert.equal(await login.locator('[data-login-state="claimed"]').count(), 1);
         await page.keyboard.press('Escape');
         await login.waitFor({ state: 'hidden' });
         await hit(page.locator('#dash_screen_party'));
