@@ -109,6 +109,7 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
       pendingPurchasesRef.current.delete(pending.itemId);
       if (!purchaseCommitted || !artifactCommitted) return;
 
+      AetheriaAudioEngine.playWaveClear();
       onShowAlert(`Successfully purchased ${pending.itemName}!`, `Spent ${pending.price} Aether Gems.`, 'success');
       onRewardReveal?.([{
         id: `shop-reward-${pending.hour}-${pending.itemId}`,
@@ -447,6 +448,7 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
                 ) : (
                   <button
                     data-reward-source={`shop-${item.id}`}
+                    data-feedback-cue="confirm"
                     disabled={!canAfford || stock.lastShopRefreshHour !== currentHourBlock}
                     onClick={() => handlePurchase(item)}
                     className={`w-full py-2 rounded-lg flex items-center justify-center gap-1.5 text-[9px] font-black uppercase tracking-wider cursor-pointer font-mono transition-all active:scale-95 ${

@@ -815,6 +815,7 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
       });
       if (transaction.audio === 'wave-clear') AetheriaAudioEngine.playWaveClear();
       if (transaction.audio === 'ultimate') AetheriaAudioEngine.playUltimate();
+      if (transaction.status === 'accepted' && transaction.commit?.type === 'login') AetheriaAudioEngine.playWaveClear();
     });
   }, [createRewardRevealEvent, enqueueRewardReveal, showInGameAlert]);
 

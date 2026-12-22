@@ -4,7 +4,6 @@ import { useGameOverlay } from './ui/useGameOverlay';
 import { useTitleDialog } from './ui/useTitleDialog';
 import { X, Check, Lock, Gift, Sparkles, Star, Shield, Coins, Timer } from 'lucide-react';
 import { motion } from 'motion/react';
-import { AetheriaAudioEngine } from '../utils/audio';
 
 interface LoginRewardModalProps {
   isOpen: boolean;
@@ -118,7 +117,6 @@ export default function LoginRewardModal({
   const handleClaim = (day: number) => {
     // Can only claim if it is the current sequential unclaimed day AND it is unlocked
     if (day !== currentClaimableDay || day > unlockedDaysCount) return;
-    AetheriaAudioEngine.playWaveClear();
     onClaimDay(day);
   };
 
@@ -144,6 +142,7 @@ export default function LoginRewardModal({
               )}
             <button
             type="button"
+            data-feedback-cue="cancel"
             onClick={onClose}
             className="p-2 text-slate-400 hover:text-white hover:bg-white/5 rounded-lg border border-white/5 transition-all text-xs cursor-pointer focus:outline-none flex items-center justify-center shrink-0 self-end sm:self-auto"
             aria-label="Exit Login Rewards"
@@ -200,6 +199,7 @@ export default function LoginRewardModal({
                     {isClaimable ? (
                       <button
                         type="button"
+                        data-feedback-cue="confirm"
                         onClick={() => handleClaim(day)}
                         className="w-full py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[9.5px] rounded-sm uppercase tracking-widest transition-all hover:scale-[1.04] active:scale-[0.96] cursor-pointer"
                       >

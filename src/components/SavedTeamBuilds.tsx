@@ -148,15 +148,15 @@ export default function SavedTeamBuilds({ saveState, onUpdate }: Props) {
       <section ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="team-build-title" className="team-build-dialog">
         <header className="team-build-header">
           <div className="team-build-heading"><Bookmark size={22} /><h2 id="team-build-title">Team Loadouts</h2><span className="team-build-count">{builds.length}/{MAX_TEAM_BUILDS}</span></div>
-          <button type="button" className="team-build-icon" title="Close saved builds" aria-label="Close saved builds" onClick={() => setOpen(false)}><X size={20} /></button>
+          <button type="button" className="team-build-icon" data-feedback-cue="cancel" title="Close saved builds" aria-label="Close saved builds" onClick={() => setOpen(false)}><X size={20} /></button>
         </header>
         <div className="team-build-content">
           <aside className="team-build-list" aria-label="Saved teams">
             {builds.map(build => <div key={build.id} className={`team-build-entry ${selectedId === build.id ? 'is-selected' : ''}`}>
               {renameId === build.id ? <form className="team-build-rename" onSubmit={e => { e.preventDefault(); rename(build); }}>
                 <input autoFocus aria-label="Team name" value={draft} maxLength={TEAM_BUILD_NAME_LENGTH} onChange={e => setDraft(e.target.value)} />
-                <button className="team-build-icon" type="submit" aria-label="Save team name" title="Save team name"><Check size={16} /></button>
-                <button className="team-build-icon" type="button" aria-label="Cancel rename" title="Cancel rename" onClick={() => setRenameId(null)}><X size={16} /></button>
+                <button className="team-build-icon" type="submit" data-feedback-cue="confirm" aria-label="Save team name" title="Save team name"><Check size={16} /></button>
+                <button className="team-build-icon" type="button" data-feedback-cue="cancel" aria-label="Cancel rename" title="Cancel rename" onClick={() => setRenameId(null)}><X size={16} /></button>
               </form> : <div className="team-build-entry-top">
                 <button type="button" className="team-build-select" aria-pressed={selectedId === build.id} onClick={() => { resetMessages(); setSelectedId(build.id); }}>
                   <strong>{build.name}</strong><span><Users size={12} aria-label="Heroes" />{build.members.length}/4 <Sparkles size={12} aria-label="Damage skin" />{build.damageSkin}</span>
@@ -173,7 +173,7 @@ export default function SavedTeamBuilds({ saveState, onUpdate }: Props) {
             <form className="team-build-new" onSubmit={e => { e.preventDefault(); saveNew(); }}>
               <label htmlFor="new-team-build"><Plus size={14} />New loadout</label>
               <input id="new-team-build" placeholder="Team name" maxLength={TEAM_BUILD_NAME_LENGTH} value={newName} onChange={e => setNewName(e.target.value)} disabled={builds.length >= MAX_TEAM_BUILDS} />
-              <button type="submit" className="team-build-button" disabled={!newName.trim() || !saveState.partyIds.length || builds.length >= MAX_TEAM_BUILDS}><Plus size={16} />Save Party</button>
+              <button type="submit" className="team-build-button" data-feedback-cue="confirm" disabled={!newName.trim() || !saveState.partyIds.length || builds.length >= MAX_TEAM_BUILDS}><Plus size={16} />Save Party</button>
               {builds.length >= MAX_TEAM_BUILDS && <small>5/5 slots used</small>}
               {!saveState.partyIds.length && <small>Add a hero to save a team.</small>}
             </form>
@@ -192,7 +192,7 @@ export default function SavedTeamBuilds({ saveState, onUpdate }: Props) {
           {selected && preview && <>
             {pending ? <div className="team-build-confirm" role="alert"><div><strong>{pending === 'delete' ? `Delete ${selected.name}?` : `Overwrite ${selected.name}?`}</strong><small>{pending === 'delete' ? 'Equipment stays untouched.' : 'Use your current party and gear.'}</small></div><div><button type="button" className="team-build-button" onClick={() => setPending(null)}>Cancel</button><button type="button" className={`team-build-button ${pending === 'delete' ? 'danger' : 'primary'}`} onClick={confirmAction}>{pending === 'delete' ? <Trash2 size={16} /> : <RefreshCw size={16} />}{pending === 'delete' ? 'Delete' : 'Overwrite'}</button></div></div> : <div className="team-build-actions">
                 <span className="team-build-ready">{preview.issues.length ? <><AlertTriangle size={14} />Needs attention</> : <><Check size={14} />Ready</>}</span>
-                <button type="button" className="team-build-button primary" disabled={!!preview.issues.length || !!pending} onClick={() => {
+                <button type="button" className="team-build-button primary" data-feedback-cue="confirm" disabled={!!preview.issues.length || !!pending} onClick={() => {
                   resetMessages();
                   onUpdate(prev => {
                     const currentBuild = prev.savedTeamBuilds?.find(b => b.id === selected.id);
@@ -204,7 +204,7 @@ export default function SavedTeamBuilds({ saveState, onUpdate }: Props) {
                 <button type="button" className="team-build-icon danger" title="Delete preset" aria-label="Delete preset" onClick={() => { resetMessages(); setPending('delete'); }}><Trash2 size={17} /></button>
               </div>}
           </>}
-          {(error || notice) && <div className="team-build-status" aria-live="polite">{error ? <span role="alert" className="team-build-warning">{error}</span> : notice}</div>}
+          {(error || notice) && <div className="team-build-status" data-error={Boolean(error)} aria-live="polite">{error ? <><AlertTriangle size={15} aria-hidden="true"/><span role="alert" className="team-build-warning">{error}</span></> : <><Check size={15} aria-hidden="true"/><span>{notice}</span></>}</div>}
         </div>
       </section>
     </div>, document.body)}
