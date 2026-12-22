@@ -90,3 +90,11 @@
     transition: none !important;
   }
 }
+.quest-cycle { display:grid; grid-template-columns:auto minmax(0,1fr) minmax(36px,25%); align-items:center; gap:10px; border:1px solid #bda36145; border-left:2px solid #ddbc72; border-radius:5px; background:#151a22; color:#e7d6ad; padding:8px 10px; }
+.quest-cycle b,.quest-cycle small { display:block; font-size:11px; line-height:1.4; }
+.quest-cycle small { color:#a8bacd; }
+.quest-cycle__meter { height:5px; border-radius:2px; background:#030810; overflow:hidden; }
+.quest-cycle__meter i { display:block; height:100%; background:#ddbc72; }
+.quest-extra-rewards { display:flex; flex-wrap:wrap; gap:5px; min-width:0; }
+.quest-extra-rewards > span { display:flex; align-items:center; gap:5px; min-width:0; color:#ddd5f4; background:#19192b; border:1px solid #9a82bc35; border-radius:4px; padding:4px 7px; overflow-wrap:anywhere; font-size:11px; line-height:1.25; }
+.quest-extra-rewards svg { flex-shrink:0; color:#c2a9f2; }

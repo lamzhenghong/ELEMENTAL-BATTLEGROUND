@@ -1,11 +1,24 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Quest } from '../types';
-import { CheckCircle2, Circle, Sparkles, Coins, Trophy, Clock, HelpCircle } from 'lucide-react';
+import { CheckCircle2, Circle, Sparkles, Coins, Trophy, RefreshCw, HelpCircle, Sword, UserRound, BookOpen } from 'lucide-react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { AetheriaAudioEngine } from '../utils/audio';
 import { QuestCompletionAnnouncement, QuestCompletionStamp, useQuestCompletionPresentation } from './QuestCompletionPresentation';
 import './QuestCompletion.css';
 import SlidingTabMarker from './ui/SlidingTabMarker';
+import { INITIAL_50_QUESTS } from '../data/quests';
+import { PLAYABLE_CHARACTERS } from '../data/characters';
+
+function QuestExtraRewards({ quest }: { quest: Quest }) {
+  const hero = PLAYABLE_CHARACTERS.find(c => c.id === quest.rewardCharacterId);
+  const wit = ['kill_enemy', 'kill_boss', 'parry', 'reaction'].includes(quest.type);
+  if (!hero && !quest.rewardWeaponName && !wit) return null;
+  return <div className="quest-extra-rewards">
+    {wit && <span><BookOpen size={12} />3 Hero's Wit</span>}
+    {quest.rewardWeaponName && <span><Sword size={12} />{quest.rewardWeaponName}</span>}
+    {hero && <span><UserRound size={12} />{hero.name}</span>}
+  </div>;
+}
 
 interface SquadronQuestLedgerProps {
   prioritizeRewards?: boolean;
@@ -30,39 +43,6 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
     return 'normal';
   });
 
-  const [timeLeft, setTimeLeft] = useState('');
-
-  useEffect(() => {
-    if (activeTab === 'normal') return;
-
-    const updateTimer = () => {
-      const now = new Date();
-      if (activeTab === 'daily') {
-        const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0);
-        const diff = tomorrow.getTime() - now.getTime();
-        const hours = Math.floor(diff / (1000 * 60 * 60));
-        const mins = Math.floor((diff / (1000 * 60)) % 60);
-        const secs = Math.floor((diff / 1000) % 60);
-        setTimeLeft(`${hours}h ${mins}m ${secs}s`);
-      } else if (activeTab === 'weekly') {
-        const day = now.getDay();
-        const daysUntilMonday = day === 0 ? 1 : 8 - day;
-        const nextMonday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysUntilMonday, 0, 0, 0);
-        const diff = nextMonday.getTime() - now.getTime();
-        const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-        const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
-        const mins = Math.floor((diff / (1000 * 60)) % 60);
-        const secs = Math.floor((diff / 1000) % 60);
-        setTimeLeft(`${days}d ${hours}h ${mins}m ${secs}s`);
-      }
-    };
-
-    updateTimer();
-    const interval = setInterval(updateTimer, 1000);
-    return () => clearInterval(interval);
-  }, [activeTab]);
-
-
   const dailyQuests = activeQuests.filter(q => q.group === 'daily');
   const weeklyQuests = activeQuests.filter(q => q.group === 'weekly');
   const campaignQuests = activeQuests.filter(q => q.group === 'normal' || !q.group);
@@ -77,6 +57,18 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
     ? quest.group === 'normal' || !quest.group
     : quest.group === activeTab);
   const claimableCount = activeQuests.filter(q => q.completed).length;
+  const groupTotal = INITIAL_50_QUESTS.filter(q => q.group === activeTab).length;
+  const groupRemaining = Math.min(groupTotal, getTabCount(activeTab));
+  const groupClaimed = groupTotal - groupRemaining;
+  const cycleStatus = activeTab !== 'normal' && (
+    <div className="quest-cycle" title="Claim every reward in this group to begin the next cycle">
+      <RefreshCw size={14} aria-hidden="true" />
+      <div><b>{groupClaimed}/{groupTotal} claimed</b><small>Renews when all claimed</small></div>
+      <div className="quest-cycle__meter" role="progressbar" aria-label={`${activeTab} quest cycle`} aria-valuenow={groupClaimed} aria-valuemax={groupTotal}>
+        <i style={{ width: `${groupTotal ? groupClaimed * 100 / groupTotal : 0}%` }} />
+      </div>
+    </div>
+  );
 
   const handleClaimQuest = (questId: string) => {
     requestClaims([questId]);
@@ -144,15 +136,7 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
           <SlidingTabMarker selection={activeTab} />
         </div>
 
-        {activeTab !== 'normal' && (
-          <div className="flex items-center gap-1.5 text-[9.5px] font-mono text-amber-400 bg-amber-500/10 border border-amber-500/25 px-2.5 py-1.5 rounded-lg justify-center w-full shadow-sm">
-            <span className="animate-pulse">🕒</span>
-            <span className="font-bold uppercase tracking-wider">
-              {activeTab === 'daily' ? 'Daily Reset In:' : 'Weekly Reset In:'}
-            </span>
-            <span className="font-black text-[10px]">{timeLeft}</span>
-          </div>
-        )}
+        {cycleStatus}
 
         {/* Quest List */}
         <div className="relative space-y-3.5 max-h-[350px] overflow-y-auto pr-1">
@@ -241,6 +225,7 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
                     </span>
                   </div>
 
+                  <QuestExtraRewards quest={q} />
                   {/* Claim reward link */}
                   <div className="quest-completion-reward-row flex justify-between items-center pt-2 border-t border-white/5">
                     <div className="quest-completion-rewards text-[8.5px] text-slate-400 flex items-center gap-1.5 font-sans leading-none">
@@ -329,15 +314,7 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
         <SlidingTabMarker selection={activeTab} />
       </div>
 
-      {activeTab !== 'normal' && (
-        <div className="flex items-center gap-1.5 text-[10.5px] font-mono text-amber-400 bg-amber-500/10 border border-amber-500/25 px-3.5 py-2.5 rounded-xl justify-center w-full max-w-lg shadow-sm">
-          <Clock size={14} aria-hidden="true" />
-          <span className="font-bold uppercase tracking-wider">
-            {activeTab === 'daily' ? 'Daily Reset In:' : 'Weekly Reset In:'}
-          </span>
-          <span className="font-black text-[11.5px]">{timeLeft}</span>
-        </div>
-      )}
+      {cycleStatus}
 
       {/* Quest Cards Grid */}
       <div className="relative space-y-4 max-h-[600px] overflow-y-auto pr-2">
@@ -426,6 +403,7 @@ export default function SquadronQuestLedger({ activeQuests, completedQuestIds, o
                   </span>
                 </div>
 
+                <QuestExtraRewards quest={q} />
                 {/* Claim reward link */}
                 <div className="quest-completion-reward-row flex justify-between items-center pt-3 border-t border-white/5 mt-1">
                   <div className="quest-completion-rewards text-xs text-slate-400 flex items-center gap-2 font-sans leading-none">

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, ArrowRight, Axe, Bookmark, BowArrow, Check, ChevronDown, MoveUpRight, Pencil, Plus, RefreshCw, Shield, Sparkles, Star, Sword, Trash2, Users, WandSparkles, X } from 'lucide-react';
 import type { SaveState, SavedTeamBuild } from '../types';
@@ -11,6 +11,8 @@ import {
   cleanTeamBuildName, MAX_TEAM_BUILDS, previewTeamBuild, renameTeamBuild, TEAM_BUILD_NAME_LENGTH,
 } from '../utils/teamBuilds';
 import './SavedTeamBuilds.css';
+import { useGameOverlay } from './ui/useGameOverlay';
+import { useTitleDialog } from './ui/useTitleDialog';
 
 interface Props {
   saveState: SaveState;
@@ -79,38 +81,22 @@ export default function SavedTeamBuilds({ saveState, onUpdate }: Props) {
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState<'replace' | 'delete' | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const dialog = useRef<HTMLElement>(null);
+  useGameOverlay(open, trigger);
+  const dialog = useTitleDialog(open, () => {
+    if (pending) setPending(null);
+    else if (renameId) setRenameId(null);
+    else setOpen(false);
+  });
   const builds = saveState.savedTeamBuilds ?? [];
   const selected = builds.find(b => b.id === selectedId);
   const preview = selected ? previewTeamBuild(saveState, selected) : null;
-
-  useEffect(() => {
-    if (!open) return;
-    const previousFocus = document.activeElement as HTMLElement | null;
-    const node = dialog.current;
-    node?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); }
-      if (e.key !== 'Tab' || !node) return;
-      const controls = (Array.from(node.querySelectorAll('button:not(:disabled), input:not(:disabled), [tabindex="0"]')) as HTMLElement[]).filter(el => el.getClientRects().length);
-      const first = controls[0];
-      const last = controls[controls.length - 1];
-      if (e.shiftKey && (document.activeElement === first || document.activeElement === node)) { e.preventDefault(); last?.focus(); }
-      else if (!e.shiftKey && (document.activeElement === last || document.activeElement === node)) { e.preventDefault(); first?.focus(); }
-    };
-    document.addEventListener('keydown', onKey, true);
-    return () => {
-      document.removeEventListener('keydown', onKey, true);
-      if (previousFocus?.isConnected) previousFocus.focus();
-    };
-  }, [open]);
 
   const resetMessages = () => { setError(''); setNotice(''); setPending(null); };
   const saveNew = () => {
     resetMessages();
     try {
       const name = cleanTeamBuildName(newName);
-      const id = crypto.randomUUID();
+      const id = globalThis.crypto?.randomUUID?.() ?? `team-${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const captured = captureTeamBuild(saveState, name, id);
       const issues = previewTeamBuild(saveState, captured).issues;
       if (issues.length) throw new Error(issues[0]);

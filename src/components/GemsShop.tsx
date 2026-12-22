@@ -447,6 +447,7 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
                 ) : (
                   <button
                     data-reward-source={`shop-${item.id}`}
+                    disabled={!canAfford || stock.lastShopRefreshHour !== currentHourBlock}
                     onClick={() => handlePurchase(item)}
                     className={`w-full py-2 rounded-lg flex items-center justify-center gap-1.5 text-[9px] font-black uppercase tracking-wider cursor-pointer font-mono transition-all active:scale-95 ${
                       canAfford 
@@ -454,7 +455,7 @@ export default function GemsShop({ saveState, onUpdateSaveState, onShowAlert, on
                         : 'bg-black/30 border border-white/5 text-slate-500 cursor-not-allowed'
                     }`}
                   >
-                    <ShoppingBag className="w-3.5 h-3.5" /> Purchase
+                    <ShoppingBag className="w-3.5 h-3.5" /> {stock.lastShopRefreshHour !== currentHourBlock ? 'Waiting for rotation' : canAfford ? 'Purchase' : 'Not enough Gems'}
                   </button>
                 )}
               </div>

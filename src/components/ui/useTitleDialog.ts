@@ -13,7 +13,7 @@ export function useTitleDialog(open: boolean, onClose?: () => void) {
     if (!open || !dialog) return;
     const previous = document.activeElement;
     const menu = document.querySelector<HTMLElement>('.aether-main-menu');
-    const controls = () => Array.from(dialog.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]'))
+    const controls = () => Array.from(dialog.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]'))
       .filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0 && !element.closest('[inert]'));
     stack.push(dialog);
     if (menu) {

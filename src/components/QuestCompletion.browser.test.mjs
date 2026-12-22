@@ -193,6 +193,11 @@ test('same-ID replenishment shows a held completed instance then an unfinished f
 test('both layouts fit narrow viewports and reduced motion disables stamp and layout animation', async () => {
   for (const [layout, width] of [['full', 320], ['full', 375], ['full', 1280], ['sidebar', 280], ['sidebar', 320]]) {
     const { page, errors } = await openPage('layout=' + layout, width, 'reduce');
+    const cycle = page.getByRole('progressbar', { name: 'daily quest cycle' });
+    assert.equal(await cycle.getAttribute('aria-valuemax'), '5');
+    assert.ok(await page.getByText('Renews when all claimed').isVisible());
+    assert.equal(await page.getByText(/reset in/i).count(), 0);
+    assert.ok(await page.getByText("3 Hero's Wit").first().isVisible());
     await clickClaim(page);
     assert.equal(await page.locator('.quest-completion-stamp').count(), 1);
     assert.equal(await page.locator('.quest-completion-stamp').evaluate(el => getComputedStyle(el).animationName), 'none');
