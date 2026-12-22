@@ -15,6 +15,7 @@ import { recordGrantEarnings } from './utils/economyGrants';
 import { tryLevelUpCharacter } from './utils/characterProgression';
 import { creditMaterial } from './utils/materialInventory';
 import { DUPLICATE_HERO_REWARD } from './utils/gachaEconomy';
+import { advancePlayerExperience } from './utils/playerProgression';
 import { unlockNextPortraitTier } from './utils/portraitEffects';
 import { PLAYABLE_CHARACTERS } from './data/characters';
 import { getShopForOffer, getShopHour, refreshShopForHour } from './utils/shopRotation';
@@ -43,7 +44,7 @@ function game(save = createInitialSaveState()) {
   const callbacks = app({
     ...equipmentRules, ...artifactFusion, getStandardFiveStarCharacters,
     showInGameAlert: noop, AetheriaAudioEngine: { playWaveClear: noop },
-    triggerSaveUpdate: update, checkQuestProgress, applyQuestClaims, unlockNextPortraitTier, recordGrantEarnings, creditMaterial, DUPLICATE_HERO_REWARD,
+    triggerSaveUpdate: update, checkQuestProgress, applyQuestClaims, unlockNextPortraitTier, recordGrantEarnings, creditMaterial, DUPLICATE_HERO_REWARD, advancePlayerExperience,
     PLAYABLE_CHARACTERS, saveState: save, setPullHistory: noop, createRewardRevealEvent: noop,
     enqueueRewardReveal: noop, beginRewardTransaction: () => ({}),
   });
@@ -223,6 +224,22 @@ test('a duplicate summon crosses a Mora threshold immediately, even at portrait 
   assert.equal(after.characterPortraits!.marina, 6);
   assert.equal(after.inventoryItems[0].count, 40);
   assert.deepEqual(normalizeLoadedSaveState(after).stats, after.stats);
+});
+
+test('sequential combat earnings carry XP and grant each level reward once', () => {
+  const save = createInitialSaveState();
+  save.playerExp = 90;
+  const g = game(save);
+  g.handleModifyCurrencies(5, 10, 15);
+  g.handleModifyCurrencies(10, 20, 205);
+  const after = g.state() as SaveState;
+  assert.equal(after.playerLevel, 3);
+  assert.equal(after.playerExp, 10);
+  assert.equal(after.playerExpMax, 300);
+  assert.equal(after.aetherGems, 2615);
+  assert.equal(after.mora, 42530);
+  assert.equal(after.stats.totalGemsEarned, after.aetherGems);
+  assert.equal(after.stats.totalMoraEarned, after.mora);
 });
 
 test('only logged results count toward summon quests and lifetime pulls; spending is not a pull', () => {

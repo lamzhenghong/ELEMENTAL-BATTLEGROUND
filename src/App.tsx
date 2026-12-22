@@ -63,6 +63,7 @@ import { SPECIAL_ULTIMATE_UNLOCK_LEVEL } from './utils/specialUltimates';
 import { assignUniqueWeaponOwner, equipAvailableStarter, normalizeUniqueEquippedWeapons } from './utils/equipmentRules';
 import { creditMaterial } from './utils/materialInventory';
 import { DUPLICATE_HERO_REWARD } from './utils/gachaEconomy';
+import { advancePlayerExperience, getPlayerLevelRewards } from './utils/playerProgression';
 import { getActivePartyResonances } from './utils/partyResonance';
 import { unlockNextPortraitTier } from './utils/portraitEffects';
 import mainMenuVideo from '../assets/main_menu_bg.mp4';
@@ -769,6 +770,7 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
   } | null>(null);
 
   const notificationTimer = useRef<number | undefined>(undefined);
+  const lastNotifiedPlayerLevel = useRef(saveState.playerLevel ?? 1);
   useEffect(() => () => window.clearTimeout(notificationTimer.current), []);
   const showInGameAlert = useCallback((message: string, actionSolution?: string, type: 'success' | 'error' | 'info' = 'info') => {
     window.clearTimeout(notificationTimer.current);
@@ -819,6 +821,20 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
   useEffect(() => {
     flushAcceptedRewardTransactions(saveState);
   }, [flushAcceptedRewardTransactions, saveState]);
+
+  useEffect(() => {
+    const level = saveState.playerLevel ?? 1;
+    const previous = lastNotifiedPlayerLevel.current;
+    lastNotifiedPlayerLevel.current = level;
+    if (level <= previous) return;
+    const rewards = getPlayerLevelRewards(previous, level);
+    enqueueRewardReveal([
+      createRewardRevealEvent('gems', rewards.gems),
+      createRewardRevealEvent('mora', rewards.mora),
+    ]);
+    showInGameAlert(`Player level ${level} reached!`, `+${rewards.gems} Gems / +${rewards.mora.toLocaleString()} Mora`, 'success');
+    AetheriaAudioEngine.playLevelUp();
+  }, [saveState.playerLevel, createRewardRevealEvent, enqueueRewardReveal, showInGameAlert]);
 
   useEffect(() => {
     if (!showPlayerStatsOverlay) return;
@@ -872,6 +888,7 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
   const lastPersisted = useRef({ saveState, pullHistory });
   const adoptSave = useCallback((normalized: SaveState, history: typeof pullHistory) => {
     lastPersisted.current = { saveState: normalized, pullHistory: history };
+    lastNotifiedPlayerLevel.current = normalized.playerLevel ?? 1;
     basePlayTimeRef.current = normalized.stats.playTime || 0;
     sessionStartRef.current = Date.now();
     setSaveState(normalized);
@@ -1048,33 +1065,18 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
   }, [saveState.playerLevel, saveState.specialUltimateUnlockNotified]);
 
   const handleDevAddTenLevels = () => {
-    AetheriaAudioEngine.playLevelUp();
+    if ((saveState.playerLevel ?? 1) >= 80) {
+      showInGameAlert('DEV CHEAT CONTROLS', 'Player is already at maximum level 80!', 'info');
+      return;
+    }
     triggerSaveUpdate(prev => {
       let currentLevel = prev.playerLevel !== undefined ? prev.playerLevel : 1;
-      if (currentLevel >= 80) {
-        setTimeout(() => {
-          showInGameAlert("DEV CHEAT CONTROLS", "Eldric Thorne is already at maximum level 80!", "info");
-        }, 100);
-        return prev;
-      }
+      if (currentLevel >= 80) return prev;
       let nextLevel = Math.min(80, currentLevel + 10);
       let nextExpMax = nextLevel * 100;
       let nextExp = nextLevel === 80 ? 0 : (prev.playerExp !== undefined ? prev.playerExp : 0);
       
-      let lvlUpGems = 0;
-      let lvlUpMora = 0;
-      for (let lvl = currentLevel + 1; lvl <= nextLevel; lvl++) {
-        lvlUpGems += lvl * 200;
-        lvlUpMora += lvl * 2500;
-      }
-
-      setTimeout(() => {
-        showInGameAlert(
-          `✨ DEV CHEAT: +10 LEVELS! Reached LV.${nextLevel}!`,
-          `+${lvlUpGems} Gems / +${lvlUpMora.toLocaleString()} Mora`,
-          "success"
-        );
-      }, 100);
+      const { gems: lvlUpGems, mora: lvlUpMora } = getPlayerLevelRewards(currentLevel, nextLevel);
 
       const statsCopy = { ...prev.stats };
       statsCopy.totalGemsEarned = (statsCopy.totalGemsEarned || 0) + lvlUpGems;
@@ -1096,62 +1098,9 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
     const rewardEvents: RewardRevealEvent[] = [];
     if (gemsDiff > 0) rewardEvents.push(createRewardRevealEvent('gems', gemsDiff));
     if (moraDiff > 0) rewardEvents.push(createRewardRevealEvent('mora', moraDiff));
-    if (expDiff > 0) {
-      let projectedLevel = saveState.playerLevel !== undefined ? saveState.playerLevel : 1;
-      let projectedExp = (saveState.playerExp !== undefined ? saveState.playerExp : 0) + expDiff;
-      let projectedExpMax = saveState.playerExpMax !== undefined ? saveState.playerExpMax : 100;
-      let levelRewardGems = 0;
-      let levelRewardMora = 0;
-      while (projectedExp >= projectedExpMax && projectedLevel < 80) {
-        projectedExp -= projectedExpMax;
-        projectedLevel += 1;
-        projectedExpMax = projectedLevel * 100;
-        levelRewardGems += projectedLevel * 200;
-        levelRewardMora += projectedLevel * 2500;
-      }
-      if (levelRewardGems > 0) rewardEvents.push(createRewardRevealEvent('gems', levelRewardGems));
-      if (levelRewardMora > 0) rewardEvents.push(createRewardRevealEvent('mora', levelRewardMora));
-    }
-
     triggerSaveUpdate(prev => {
-      let currentLevel = prev.playerLevel !== undefined ? prev.playerLevel : 1;
-      let currentExp = prev.playerExp !== undefined ? prev.playerExp : 0;
-      let currentExpMax = prev.playerExpMax !== undefined ? prev.playerExpMax : 100;
-
-      let nextExp = currentExp + expDiff;
-      let nextLevel = currentLevel;
-      let nextExpMax = currentExpMax;
-      
-      let lvlUpGems = 0;
-      let lvlUpMora = 0;
-      let hasLeveledUp = false;
-
-      while (nextExp >= nextExpMax && nextLevel < 80) {
-        nextExp -= nextExpMax;
-        nextLevel += 1;
-        nextExpMax = nextLevel * 100;
-        
-        // Custom milestone rewards for leveling up
-        lvlUpGems += nextLevel * 200;
-        lvlUpMora += nextLevel * 2500;
-        hasLeveledUp = true;
-      }
-
-      if (nextLevel >= 80) {
-        nextLevel = 80;
-        nextExp = 0;
-      }
-
-      if (hasLeveledUp) {
-        setTimeout(() => {
-          showInGameAlert(
-            `Player level ${nextLevel} reached!`,
-            `+${lvlUpGems} Gems / +${lvlUpMora.toLocaleString()} Mora`,
-            "success"
-          );
-          AetheriaAudioEngine.playLevelUp();
-        }, 100);
-      }
+      const { playerLevel: nextLevel, playerExp: nextExp, playerExpMax: nextExpMax, gems: lvlUpGems, mora: lvlUpMora } =
+        advancePlayerExperience(prev, expDiff);
 
       const statsCopy = { ...prev.stats };
       if (gemsDiff > 0) {
@@ -1637,23 +1586,13 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
 
   const handleRogueRoomPaid = (before: SaveState, after: SaveState) => {
     const events: RewardRevealEvent[] = [];
-    const gems = after.aetherGems - before.aetherGems;
-    const mora = after.mora - before.mora;
+    const levelRewards = getPlayerLevelRewards(before.playerLevel ?? 1, after.playerLevel ?? 1);
+    const gems = after.aetherGems - before.aetherGems - levelRewards.gems;
+    const mora = after.mora - before.mora - levelRewards.mora;
     if (gems > 0) events.push(createRewardRevealEvent('gems', gems));
     if (mora > 0) events.push(createRewardRevealEvent('mora', mora));
     enqueueRewardReveal(events);
 
-    const level = after.playerLevel ?? 1;
-    const previous = before.playerLevel ?? 1;
-    if (level > previous) {
-      const levelsEarned = (level - previous) * (previous + 1 + level) / 2;
-      showInGameAlert(
-        `Player level ${level} reached!`,
-        `+${levelsEarned * 200} Gems / +${(levelsEarned * 2500).toLocaleString()} Mora`,
-        'success',
-      );
-      AetheriaAudioEngine.playLevelUp();
-    }
   };
 
   const handleStartStoryBattle = (config: { stageId: string; isHardMode: boolean; isCharStory: boolean; choiceSelections: StoryChoiceSelections; charId?: string; act?: number }) => {

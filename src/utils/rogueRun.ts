@@ -5,6 +5,7 @@ import { applyRoleStatModifiers } from './characterRoles';
 import { getImprovedClearTime } from './combatSessionPresentation';
 import { checkQuestProgress } from './questProgress';
 import { creditMaterial } from './materialInventory';
+import { advancePlayerExperience } from './playerProgression';
 
 export const ROGUE_MAP = [
   'battle', 'battle', 'elite', 'rest', 'battle', 'battle', 'battle', 'elite', 'rest', 'boss',
@@ -230,19 +231,10 @@ export function settleRogueRoom(save: SaveState, result: RoomResult): SaveState 
   };
 
   // The boss kill is already in the combat ledger. The separate run bonus is currency and XP only.
-  let gems = earnings.gems + (boss ? 500 : 0);
-  let mora = earnings.mora + (boss ? 20000 : 0);
-  let playerExp = (save.playerExp ?? 0) + earnings.exp + (boss ? 150 : 0);
-  let playerLevel = save.playerLevel ?? 1;
-  let playerExpMax = save.playerExpMax ?? 100;
-  while (playerExp >= playerExpMax && playerLevel < 80) {
-    playerExp -= playerExpMax;
-    playerLevel++;
-    playerExpMax = playerLevel * 100;
-    gems += playerLevel * 200;
-    mora += playerLevel * 2500;
-  }
-  if (playerLevel >= 80) playerExp = 0;
+  const { playerLevel, playerExp, playerExpMax, gems: levelGems, mora: levelMora } =
+    advancePlayerExperience(save, earnings.exp + (boss ? 150 : 0));
+  const gems = earnings.gems + (boss ? 500 : 0) + levelGems;
+  const mora = earnings.mora + (boss ? 20000 : 0) + levelMora;
   const stats = save.stats;
   let updated: SaveState = {
     ...save, rogueRun: completed, playerLevel, playerExp, playerExpMax,

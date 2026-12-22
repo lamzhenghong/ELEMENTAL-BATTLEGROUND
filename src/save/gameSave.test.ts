@@ -104,6 +104,25 @@ test('restores only unlocked party members and falls back to Marina', () => {
   assert.deepEqual(fallback.partyIds, ['marina']);
 });
 
+test('restores unowned equipped skins and artifacts as available inventory without deleting items', () => {
+  const save = createInitialSaveState();
+  save.activeDamageSkin = 'Ice';
+  save.inventoryArtifacts = [
+    { id: 'owned', name: 'Helm', rarity: 5, slot: 'helmet', set: 'Guardian', equippedTo: 'aurelia', isLocked: true },
+    { id: 'valid', name: 'Hands', rarity: 4, slot: 'hands', set: 'Vanguard', equippedTo: 'marina' },
+  ];
+  save.characterEquippedArtifacts = { aurelia: { helmet: 'owned' }, marina: { hands: 'valid' } };
+  const loaded = normalizeLoadedSaveState(save);
+  assert.equal(loaded.activeDamageSkin, 'Default');
+  assert.deepEqual(loaded.characterEquippedArtifacts, { marina: { hands: 'valid' } });
+  assert.equal(loaded.inventoryArtifacts?.length, 2);
+  assert.equal(loaded.inventoryArtifacts?.[0].equippedTo, undefined);
+  assert.equal(loaded.inventoryArtifacts?.[0].isLocked, true);
+  assert.equal(loaded.inventoryArtifacts?.[1].equippedTo, 'marina');
+  save.unlockedDamageSkins.push('Ice');
+  assert.equal(normalizeLoadedSaveState(save).activeDamageSkin, 'Ice');
+});
+
 test('normalizes duplicate weapon ownership while preserving the first owner', () => {
   const normalized = normalizeLoadedSaveState({
     characterEquippedWeapon: {

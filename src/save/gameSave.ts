@@ -134,7 +134,7 @@ export const normalizeLoadedSaveState = (parsed: Partial<SaveState>): SaveState 
   const validSkins = ['Default', 'Ice', 'Void', 'Celestial'];
   const savedSkins = Array.isArray(merged.unlockedDamageSkins) ? merged.unlockedDamageSkins : ['Default'];
   merged.unlockedDamageSkins = Array.from(new Set(['Default', ...savedSkins.filter(skin => validSkins.includes(skin))]));
-  if (!merged.activeDamageSkin || !validSkins.includes(merged.activeDamageSkin)) {
+  if (!merged.activeDamageSkin || !merged.unlockedDamageSkins.includes(merged.activeDamageSkin)) {
     merged.activeDamageSkin = 'Default';
   }
 
@@ -158,7 +158,8 @@ export const normalizeLoadedSaveState = (parsed: Partial<SaveState>): SaveState 
   merged.characterEquippedWeapon = normalizeUniqueEquippedWeapons(merged.characterEquippedWeapon || {});
   const normalizedArtifacts = normalizeArtifactEquipment(
     merged.inventoryArtifacts || [],
-    merged.characterEquippedArtifacts || {},
+    Object.fromEntries(Object.entries(merged.characterEquippedArtifacts || {}).filter(([id]) =>
+      merged.unlockedCharacterIds.includes(id) && PLAYABLE_CHARACTERS.some(hero => hero.id === id))),
   );
   merged.inventoryArtifacts = normalizedArtifacts.inventoryArtifacts;
   merged.characterEquippedArtifacts = normalizedArtifacts.characterEquippedArtifacts;
