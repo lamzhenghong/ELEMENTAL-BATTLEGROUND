@@ -6443,6 +6443,12 @@ export default function CombatArena({
                 </div>
               </div>
               <div className="battle-orders">
+                {isPaused && !pendingAction && (
+                  <div className="battle-paused-weather" style={{ '--weather-ink': getWeatherAnnouncement(currentWeather, weatherRarity).color } as React.CSSProperties}>
+                    {currentWeather === 'Sunny' ? <Sun /> : currentWeather === 'Rain' ? <CloudRain /> : currentWeather === 'Snow' ? <Snowflake /> : currentWeather === 'Thunderstorm' ? <CloudLightning /> : <Sparkles />}
+                    <div><strong>{currentWeather}</strong><span>{weatherDetail}</span></div>
+                  </div>
+                )}
                 {!battleStarted && (
                   <>
                     {!storyMode && !dungeonMode && (

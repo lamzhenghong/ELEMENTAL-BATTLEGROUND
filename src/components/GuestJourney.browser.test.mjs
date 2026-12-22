@@ -172,6 +172,7 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
       await chord(button(/^pause$/i));
       await button(/^resume/i).waitFor({ timeout: 3000 });
       assert.equal(await joystick.count(), 0);
+      assert.match(await page.locator('.battle-paused-weather').innerText(), /Sunny\s+Pyro Damage \+10%/);
     } finally {
       await context.close();
     }
@@ -208,6 +209,9 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
         await page.waitForTimeout(250);
       }
       assert.ok(await energy() > before, 'left click must still grant attack energy');
+      await page.keyboard.press('Escape');
+      await page.locator('.battle-paused-weather').waitFor();
+      assert.match(await page.locator('.battle-paused-weather').innerText(), /Sunny\s+Pyro Damage \+10%/);
     } finally {
       await context.close();
     }

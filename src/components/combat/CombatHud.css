@@ -381,6 +381,24 @@
 .battle-health b { color: var(--gold); gap: 3px; }
 .battle-perks:empty { display: none; }
 .battle-orders { border-left: 1px solid var(--line); gap: 10px; background: #0c162474; }
+.battle-paused-weather {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--weather-ink);
+  background: #090f1b;
+  border-radius: 5px;
+}
+.battle-paused-weather > svg, .battle-paused-weather strong { color: var(--weather-ink); }
+.battle-paused-weather strong, .battle-paused-weather span { display: block; overflow-wrap: anywhere; }
+.battle-paused-weather strong { font-size: 12px; font-weight: 800; }
+.battle-paused-weather span { color: #d0ddec; font-size: 12px; line-height: 1.35; }
+@media (max-height: 500px) {
+  .battle-paused-weather { padding: 6px; gap: 6px; }
+  .battle-paused-weather span { font-size: 11px; }
+}
 .battle-orders p, .battle-roster p[role=alert] { font-size: 14px; line-height: 1.5; color: #b9cce1; margin-block: 4px; }
 .battle-orders p { text-wrap: pretty; }
 .battle-orders button {

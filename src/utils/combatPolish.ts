@@ -74,18 +74,18 @@ export type WeatherDefinition = {
 };
 
 export const RARE_WEATHER_DEFINITIONS: readonly WeatherDefinition[] = [
-  { id: 'Eclipse', title: 'ECLIPSE', subtitle: 'Ultimate Damage +20%', color: '#a855f7' },
-  { id: 'Aurora', title: 'AURORA', subtitle: 'Ultimate Energy +50%', color: '#22d3ee' },
+  { id: 'Eclipse', title: 'ECLIPSE', subtitle: 'Ultimate damage +20%; enemy speed +8%', color: '#a855f7' },
+  { id: 'Aurora', title: 'AURORA', subtitle: 'Attack energy gain +50%; weather-affected healing +20%', color: '#22d3ee' },
   { id: 'Meteor Shower', title: 'METEOR SHOWER', subtitle: 'Meteor hazards active', color: '#fb923c' },
-  { id: 'Blossom Wind', title: 'BLOSSOM WIND', subtitle: 'Faster movement and dodges', color: '#f9a8d4' },
-  { id: 'Blood Moon', title: 'BLOOD MOON', subtitle: 'Enemies stronger, rewards increased', color: '#ef4444' }
+  { id: 'Blossom Wind', title: 'BLOSSOM WIND', subtitle: 'Movement +12%; dodge cooldown -30%', color: '#f9a8d4' },
+  { id: 'Blood Moon', title: 'BLOOD MOON', subtitle: 'Damage taken +20%; enemy speed +8%; combat Gems/Mora +20%', color: '#ef4444' }
 ];
 
 const NORMAL_WEATHER_COPY: Record<NormalWeather, { title: string; subtitle: string; color: string }> = {
   Sunny: { title: 'SUNNY', subtitle: 'Pyro Damage +10%', color: '#fb923c' },
   Rain: { title: 'RAIN', subtitle: 'Hydro Damage +10%', color: '#38bdf8' },
   Thunderstorm: { title: 'THUNDERSTORM', subtitle: 'Lightning hazards active', color: '#a855f7' },
-  Snow: { title: 'SNOW', subtitle: 'Rapid stamina drain', color: '#67e8f9' }
+  Snow: { title: 'SNOW', subtitle: 'Sprint stamina drain x2.5', color: '#67e8f9' }
 };
 
 export const isNormalWeather = (weather: CombatWeather): weather is NormalWeather => {
