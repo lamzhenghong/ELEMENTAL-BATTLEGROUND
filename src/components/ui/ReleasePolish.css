@@ -233,6 +233,7 @@
   border:1px solid; font-size:12px;
 }
 .settings-sample button:disabled { color:#92a0b1; cursor:default; }
+.settings-sample button[aria-busy=true] { background:#162e36; border-color:var(--sample-ink); }
 @media (max-height: 500px) {
   .game-settings { max-height: calc(100dvh - 24px); }
   .game-settings > :first-child { padding: 5px 12px; }
@@ -248,6 +249,9 @@
 }
 .settings-sample img { transform: scale(1.03); }
 .settings-sample img[data-play=true] { animation: sampleCamera .72s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .settings-sample img[data-play=true] { animation: none; }
+}
 
 /* The entrance sits outside the HP meter and never takes pointer input. */
 .battle-boss { position:relative; }

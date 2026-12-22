@@ -113,6 +113,7 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       const settings = page.getByRole('dialog', { name: 'Settings' });
       await settings.waitFor();
+      assert.equal(await settings.getByRole('button', { name: 'Preview motion' }).isDisabled(), true);
       for (let i = 0; i < 20; i++) {
         await page.keyboard.press('Tab');
         assert.ok(await settings.evaluate(el => el.contains(document.activeElement)));
