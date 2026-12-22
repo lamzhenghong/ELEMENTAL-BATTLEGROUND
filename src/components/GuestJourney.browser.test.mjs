@@ -221,7 +221,10 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
       const viewport = mobile ? { width: 667, height: 375 } : { width: 1366, height: 768 };
       const game = { ...createInitialSaveState(), playerLevel: 10, playerExpMax: 1000, lastLoginDateStr: new Date().toDateString(),
         nextRewardUnlockTime: Date.now() + 86400000 };
-      game.inventoryArtifacts = [{ id: 'salvage-fixture', name: 'QA Training Visor', slot: 'helmet', set: 'Vanguard', rarity: 3 }];
+      game.inventoryArtifacts = [
+        { id: 'salvage-fixture', name: 'QA Training Visor', slot: 'helmet', set: 'Vanguard', rarity: 3 },
+        { id: 'replacement-fixture', name: 'QA Guardian Crown', slot: 'helmet', set: 'Guardian', rarity: 5 },
+      ];
       const context = await browser.newContext({
         viewport, screen: viewport, reducedMotion: 'reduce', isMobile: mobile, hasTouch: mobile,
         storageState: { cookies: [], origins: [{ origin, localStorage: [{ name: LOCAL_GAME_SAVE_KEY, value: JSON.stringify(game) }] }] },
@@ -292,17 +295,30 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
         assert.ok(await buildsTrigger.evaluate(el => el === document.activeElement));
         await hit(page.locator('#dash_screen_inventory'));
         await checkSelectedTab(page.locator('#inv_main_frame .menu-tab-rail button[aria-pressed="true"]').first());
+        const headSlot = page.locator('[data-roster-artifact-slot="helmet"]');
+        await hit(headSlot.getByRole('button', { name: 'Equip helmet artifact' }));
+        await hit(headSlot.getByRole('button', { name: /QA Training Visor/ }));
+        assert.equal((await save()).characterEquippedArtifacts.marina.helmet, 'salvage-fixture');
+        await hit(headSlot.getByRole('button', { name: 'Replace helmet artifact' }));
+        await hit(headSlot.getByRole('button', { name: 'Cancel', exact: true }));
+        assert.equal((await save()).characterEquippedArtifacts.marina.helmet, 'salvage-fixture');
+        await hit(headSlot.getByRole('button', { name: 'Replace helmet artifact' }));
+        await headSlot.getByRole('textbox', { name: 'Search helmet artifacts' }).fill('Guardian');
+        await hit(headSlot.getByRole('button', { name: /QA Guardian Crown/ }));
+        assert.equal((await save()).characterEquippedArtifacts.marina.helmet, 'replacement-fixture');
+        assert.equal((await save()).inventoryArtifacts.find(a => a.id === 'salvage-fixture').equippedTo, undefined);
         await hit(page.locator('#inv_main_frame .menu-tab-rail').getByRole('button', { name: /artifacts/i }));
+        await hit(button(/QA Training Visor/i).first());
         await hit(button(/salvage \/ delete/i));
         const salvage = page.getByRole('dialog', { name: 'Salvage Artifact?' });
         await salvage.waitFor();
         assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Cancel');
         await page.keyboard.press('Escape');
         await salvage.waitFor({ state: 'hidden' });
-        assert.equal((await save()).inventoryArtifacts.length, 1);
+        assert.equal((await save()).inventoryArtifacts.length, 2);
         await hit(button(/salvage \/ delete/i));
         await hit(salvage.getByRole('button', { name: 'Confirm', exact: true }));
-        await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).inventoryArtifacts.length === 0, LOCAL_GAME_SAVE_KEY);
+        await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).inventoryArtifacts.length === 1, LOCAL_GAME_SAVE_KEY);
         await hit(page.locator('#dash_screen_story'));
         await checkSelectedTab(button(/memory archive/i).locator('..').locator('button[aria-pressed="true"]').first());
         await hit(page.locator('#dash_screen_dungeon'));
