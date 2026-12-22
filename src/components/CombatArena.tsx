@@ -6530,6 +6530,7 @@ export default function CombatArena({
                     </p>
                     <div>
                       <button
+                        data-feedback-cue="confirm"
                         onClick={() => {
                           AetheriaAudioEngine.playClick();
                           const act = pendingAction;
@@ -6568,7 +6569,7 @@ export default function CombatArena({
                       >
                         {t('confirm', language)}
                       </button>
-                      <button type="button" autoFocus onClick={() => {
+                      <button type="button" autoFocus data-feedback-cue="cancel" onClick={() => {
                         AetheriaAudioEngine.playClick();
                         setPendingAction(null);
                       }}>{t('cancel', language)}</button>

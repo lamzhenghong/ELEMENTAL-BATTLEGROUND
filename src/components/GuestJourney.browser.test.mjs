@@ -66,9 +66,10 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
       const counts = await page.evaluate(async () => {
         const { installInterfaceFeedback } = await import('/src/utils/interfaceFeedback.ts');
         const doc = document.implementation.createHTMLDocument('Feedback test');
-        doc.body.innerHTML = '<button><span>Confirm</span></button><button disabled>Disabled</button><div inert><button>Hidden</button></div><button aria-disabled="true">Locked</button><div class="battle-actions"><button>Strike</button></div><details><summary>Details</summary></details><input type="checkbox"><select><option>One</option></select>';
+        doc.body.innerHTML = '<button data-feedback-cue="confirm"><span>Confirm</span></button><button disabled>Disabled</button><div inert><button>Hidden</button></div><button aria-disabled="true">Locked</button><div class="battle-actions"><button>Strike</button></div><details><summary>Details</summary></details><input type="checkbox"><button data-feedback-cue="cancel">Cancel</button><select><option>One</option></select>';
         let count = 0;
-        const dispose = installInterfaceFeedback(doc, () => count++);
+        const cues = [];
+        const dispose = installInterfaceFeedback(doc, cue => { count++; cues.push(cue); });
         const results = [];
         for (const target of doc.querySelectorAll('button, summary, input')) {
           (target.querySelector('span') || target).dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }));
@@ -79,9 +80,9 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
         dispose();
         doc.querySelector('button').click();
         results.push(count);
-        return results;
+        return { results, cues };
       });
-      assert.deepEqual(counts, [1, 1, 1, 1, 1, 2, 3, 4, 4]);
+      assert.deepEqual(counts, { results: [1, 1, 1, 1, 1, 2, 3, 4, 5, 5], cues: ['confirm', 'click', 'click', 'cancel', 'click'] });
     } finally {
       await page.close();
     }

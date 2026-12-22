@@ -537,6 +537,7 @@ export default function InventoryManager({
 
         <div className="mt-4 flex gap-3 sm:mt-5">
           <button
+            data-feedback-cue="confirm"
             onClick={() => {
               AetheriaAudioEngine.playClick();
               onDeleteArtifact?.(salvageConfirmArtifact.id);
@@ -548,6 +549,7 @@ export default function InventoryManager({
           </button>
           <button
             data-dialog-initial-focus
+            data-feedback-cue="cancel"
             onClick={() => {
               AetheriaAudioEngine.playClick();
               setSalvageConfirmArtifactId(null);

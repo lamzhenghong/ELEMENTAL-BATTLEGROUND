@@ -112,7 +112,7 @@ export default function StoryRewards({
 
         {/* Proceed Button */}
         <button
-          autoFocus onClick={onProceed}
+          autoFocus onClick={onProceed} data-feedback-cue="confirm"
           className="battle-result-action w-full min-h-11 p-3.5 font-black text-xs uppercase transition-colors cursor-pointer shrink-0 flex items-center justify-center gap-2"
         >
           Confirm & Proceed <ArrowRight size={15} />

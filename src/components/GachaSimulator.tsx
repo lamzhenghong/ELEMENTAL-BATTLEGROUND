@@ -475,7 +475,7 @@ export default function GachaSimulator({
                 disabled={pulling || aetherGems < getWishCost(lastPullCount)}>
                 <RefreshCw aria-hidden="true" /> Summon x{lastPullCount} <span>{getWishCost(lastPullCount).toLocaleString()} Gems</span>
               </button>
-              <button type="button" autoFocus aria-label="Confirm acquisitions" className="summon-confirm"
+              <button type="button" autoFocus aria-label="Confirm acquisitions" className="summon-confirm" data-feedback-cue="confirm"
                 onClick={() => setAnimationPhase('none')}>
                 <Check aria-hidden="true" /> Confirm
               </button>

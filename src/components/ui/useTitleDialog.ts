@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import { AetheriaAudioEngine } from '../../utils/audio';
 
 const stack: HTMLElement[] = [];
 const menuLocks = new Map<HTMLElement, { count: number; inert: boolean }>();
@@ -32,6 +33,7 @@ export function useTitleDialog(open: boolean, onClose?: () => void) {
         if (!close.current) return;
         event.preventDefault();
         event.stopPropagation();
+        AetheriaAudioEngine.playClick('cancel');
         close.current();
       } else if (event.key === 'Tab') {
         const items = controls();

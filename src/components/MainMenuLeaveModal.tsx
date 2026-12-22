@@ -50,8 +50,8 @@ export default function MainMenuLeaveModal({
             : 'End this session? You can return to the title screen at any time.'}
         </p>
         <div className="aether-preview-modal__actions">
-          <button type="button" className="aether-preview-modal__cancel" data-dialog-initial-focus onClick={onClose}>CANCEL</button>
-          <button type="button" className="aether-preview-modal__danger" onClick={onConfirm}>LEAVE GAME</button>
+          <button type="button" className="aether-preview-modal__cancel" data-feedback-cue="cancel" data-dialog-initial-focus onClick={onClose}>CANCEL</button>
+          <button type="button" className="aether-preview-modal__danger" data-feedback-cue="confirm" onClick={onConfirm}>LEAVE GAME</button>
         </div>
       </section>
     </div>

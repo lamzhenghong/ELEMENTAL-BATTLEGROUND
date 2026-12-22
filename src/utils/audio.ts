@@ -277,7 +277,7 @@ class AudioEngine {
     }
   }
 
-  public playClick() {
+  public playClick(cue: 'click' | 'confirm' | 'cancel' = 'click') {
     const now = performance.now();
     if (!shouldPlayMenuClick(now, this.lastMenuClickAt)) return;
     this.lastMenuClickAt = now;
@@ -288,16 +288,17 @@ class AudioEngine {
     const gain = this.ctx.createGain();
     
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(800, this.ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(1200, this.ctx.currentTime + 0.08);
+    const [from, to, duration] = cue === 'confirm' ? [660, 1047, 0.13] : cue === 'cancel' ? [580, 370, 0.09] : [800, 1200, 0.08];
+    osc.frequency.setValueAtTime(from, this.ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(to, this.ctx.currentTime + duration);
 
     gain.gain.setValueAtTime(0.06, this.ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
 
     osc.connect(gain);
     gain.connect(this.sfxGain!);
     osc.start();
-    osc.stop(this.ctx.currentTime + 0.1);
+    osc.stop(this.ctx.currentTime + duration + 0.02);
   }
 
   public playRejectedAction() {

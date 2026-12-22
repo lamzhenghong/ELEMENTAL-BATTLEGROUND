@@ -14,7 +14,7 @@ import { installInterfaceFeedback } from './utils/interfaceFeedback';
 import { AetheriaAudioEngine } from './utils/audio';
 
 installMediaQueryCompatibility(window);
-const disposeInterfaceFeedback = installInterfaceFeedback(document, () => AetheriaAudioEngine.playClick());
+const disposeInterfaceFeedback = installInterfaceFeedback(document, cue => AetheriaAudioEngine.playClick(cue));
 if (import.meta.hot) import.meta.hot.dispose(disposeInterfaceFeedback);
 console.log(`Elemental Battleground v${GAME_VERSION} (${GAME_BUILD})`);
 
