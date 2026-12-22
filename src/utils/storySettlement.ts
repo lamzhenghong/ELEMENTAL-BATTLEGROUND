@@ -6,6 +6,7 @@ import { normalizeStoryProgress } from '../data/story/progress';
 import { getCampaignResume } from './campaignResume';
 import { getImprovedClearTime } from './combatSessionPresentation';
 import { checkQuestProgress, syncStoryQuests } from './questProgress';
+import { creditMaterial } from './materialInventory';
 
 type CampaignProgress = Pick<StoryProgress, 'completedStages' | 'hardModeCompletedStages'>;
 
@@ -91,10 +92,7 @@ export function settleStoryVictory(
     storyProgress: normalizeStoryProgress(progress),
     aetherGems: save.aetherGems + payout.gems,
     mora: save.mora + payout.mora,
-    inventoryItems: save.inventoryItems.map(item => {
-      const count = item.type === 'char_xp' ? payout.wit : item.type === 'ascension' ? payout.materials : 0;
-      return count ? { ...item, count: item.count + count } : item;
-    }),
+    inventoryItems: creditMaterial(creditMaterial(save.inventoryItems, 'char_xp', payout.wit), 'ascension', payout.materials),
     stats: {
       ...save.stats,
       totalGemsEarned: (save.stats.totalGemsEarned ?? 0) + payout.gems,

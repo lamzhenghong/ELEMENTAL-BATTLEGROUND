@@ -7,6 +7,8 @@ import { normalizeArtifactEquipment } from '../utils/artifactEquipment';
 import { normalizeUiTheme } from '../utils/uiThemes';
 import { normalizeTeamBuilds } from '../utils/teamBuilds';
 import { normalizeRogueRun } from '../utils/rogueRun';
+import { normalizeMaterialStacks } from '../utils/materialInventory';
+import { PLAYABLE_CHARACTERS } from '../data/characters';
 
 export const INITIAL_SAVE_STATE: SaveState = {
   savedTeamBuilds: [],
@@ -122,18 +124,7 @@ export const normalizeLoadedSaveState = (parsed: Partial<SaveState>): SaveState 
 
   // Shops address stacks by ID, upgrades by type. Repair either legacy key
   // without reissuing the starter supplies when a stack is absent.
-  for (const template of defaultState.inventoryItems) {
-    let index = merged.inventoryItems.findIndex(item => item.id === template.id);
-    if (index < 0) index = merged.inventoryItems.findIndex(item => item.type === template.type);
-    if (index < 0) {
-      merged.inventoryItems.push({ ...template, count: 0 });
-    } else {
-      const item = merged.inventoryItems[index];
-      merged.inventoryItems[index] = {
-        ...template, ...item, id: template.id, type: template.type, rarity: template.rarity, count: item.count ?? 0,
-      };
-    }
-  }
+  merged.inventoryItems = normalizeMaterialStacks(merged.inventoryItems, defaultState.inventoryItems);
 
   merged.completedQuestIds ??= [];
   merged.activeQuests = restoreQuestProgress(merged, parsed);
@@ -155,6 +146,15 @@ export const normalizeLoadedSaveState = (parsed: Partial<SaveState>): SaveState 
     merged.partyIds = defaultState.partyIds.filter(characterId => merged.unlockedCharacterIds.includes(characterId));
   }
 
+  // Legacy equipment maps may predate compatibility checks. Preserve the
+  // owned weapons and saved presets, but do not equip an invalid reference.
+  if (Array.isArray(parsed.inventoryWeapons)) {
+    merged.characterEquippedWeapon = Object.fromEntries(Object.entries(merged.characterEquippedWeapon).filter(([id, weaponId]) => {
+      const hero = PLAYABLE_CHARACTERS.find(c => c.id === id);
+      return hero && merged.unlockedCharacterIds.includes(id)
+        && merged.inventoryWeapons.some(w => w.id === weaponId && w.weaponType === hero.weaponType);
+    }));
+  }
   merged.characterEquippedWeapon = normalizeUniqueEquippedWeapons(merged.characterEquippedWeapon || {});
   const normalizedArtifacts = normalizeArtifactEquipment(
     merged.inventoryArtifacts || [],

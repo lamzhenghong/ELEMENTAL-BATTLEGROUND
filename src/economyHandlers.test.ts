@@ -13,6 +13,7 @@ import { checkQuestProgress } from './utils/questProgress';
 import { applyQuestClaims } from './utils/questRewards';
 import { recordGrantEarnings } from './utils/economyGrants';
 import { tryLevelUpCharacter } from './utils/characterProgression';
+import { creditMaterial } from './utils/materialInventory';
 import { unlockNextPortraitTier } from './utils/portraitEffects';
 import { PLAYABLE_CHARACTERS } from './data/characters';
 import { getShopForOffer, getShopHour, refreshShopForHour } from './utils/shopRotation';
@@ -41,7 +42,7 @@ function game(save = createInitialSaveState()) {
   const callbacks = app({
     ...equipmentRules, ...artifactFusion, getStandardFiveStarCharacters,
     showInGameAlert: noop, AetheriaAudioEngine: { playWaveClear: noop },
-    triggerSaveUpdate: update, checkQuestProgress, applyQuestClaims, unlockNextPortraitTier, recordGrantEarnings,
+    triggerSaveUpdate: update, checkQuestProgress, applyQuestClaims, unlockNextPortraitTier, recordGrantEarnings, creditMaterial,
     PLAYABLE_CHARACTERS, saveState: save, setPullHistory: noop, createRewardRevealEvent: noop,
     enqueueRewardReveal: noop, beginRewardTransaction: () => ({}),
   });

@@ -4,6 +4,7 @@ import { equipAvailableStarter } from './equipmentRules';
 import { unlockNextPortraitTier } from './portraitEffects';
 import { checkQuestProgress, replenishRecurringQuests } from './questProgress';
 import type { RewardRevealEvent } from './rewardReveal';
+import { creditMaterial } from './materialInventory';
 
 function questWeapon(questId: string, name: string): Weapon {
   const types: Weapon['weaponType'][] = ['Claymore', 'Bow', 'Catalyst', 'Polearm'];
@@ -77,8 +78,7 @@ export function applyQuestClaims(state: SaveState, requested: readonly Quest[]) 
   const mora = next.mora - state.mora;
   rewards.unshift({ kind: 'gems', quantity: gems }, { kind: 'mora', quantity: mora });
   if (wit) {
-    next.inventoryItems = state.inventoryItems.map(item =>
-      item.type === 'char_xp' ? { ...item, count: item.count + wit } : item);
+    next.inventoryItems = creditMaterial(state.inventoryItems, 'char_xp', wit);
     rewards.push({ kind: 'material', quantity: wit });
     extras.unshift(`+${wit} Hero's Wit`);
   }

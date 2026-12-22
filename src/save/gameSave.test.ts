@@ -119,6 +119,16 @@ test('normalizes duplicate weapon ownership while preserving the first owner', (
   });
 });
 
+test('loaded invalid weapon assignments never destroy inventory or grant incompatible equipment', () => {
+  const save = createInitialSaveState();
+  save.unlockedCharacterIds.push('ignis');
+  save.characterEquippedWeapon = { marina: 'start_w_1', ignis: 'missing' };
+  const loaded = normalizeLoadedSaveState(save);
+  assert.deepEqual(loaded.characterEquippedWeapon, {});
+  assert.equal(loaded.inventoryWeapons.length, 5);
+  assert.equal(loaded.inventoryWeapons[0].name, save.inventoryWeapons[0].name);
+});
+
 test('normalizes legacy story progress without discarding completion', () => {
   const normalized = normalizeLoadedSaveState({
     storyProgress: {

@@ -4,6 +4,7 @@ import { calculateCharacterBuildStats } from './characterBuildStats';
 import { applyRoleStatModifiers } from './characterRoles';
 import { getImprovedClearTime } from './combatSessionPresentation';
 import { checkQuestProgress } from './questProgress';
+import { creditMaterial } from './materialInventory';
 
 export const ROGUE_MAP = [
   'battle', 'battle', 'elite', 'rest', 'battle', 'battle', 'battle', 'elite', 'rest', 'boss',
@@ -246,8 +247,7 @@ export function settleRogueRoom(save: SaveState, result: RoomResult): SaveState 
   let updated: SaveState = {
     ...save, rogueRun: completed, playerLevel, playerExp, playerExpMax,
     aetherGems: save.aetherGems + gems, mora: save.mora + mora,
-    inventoryItems: save.inventoryItems.map(item => item.type === 'ascension'
-      ? { ...item, count: item.count + catalysts } : item),
+    inventoryItems: creditMaterial(save.inventoryItems, 'ascension', catalysts),
     stats: {
       ...stats,
       fastestRogueClearSecs: record ?? stats.fastestRogueClearSecs,

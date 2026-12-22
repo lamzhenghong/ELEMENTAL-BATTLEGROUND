@@ -61,6 +61,7 @@ import { UI_THEME_UNLOCK_LEVEL, getUiTheme, isUiThemeUnlocked, normalizeUiTheme 
 import { getStandardFiveStarCharacters } from './utils/limitedBanners';
 import { SPECIAL_ULTIMATE_UNLOCK_LEVEL } from './utils/specialUltimates';
 import { assignUniqueWeaponOwner, equipAvailableStarter, normalizeUniqueEquippedWeapons } from './utils/equipmentRules';
+import { creditMaterial } from './utils/materialInventory';
 import { getActivePartyResonances } from './utils/partyResonance';
 import { unlockNextPortraitTier } from './utils/portraitEffects';
 import mainMenuVideo from '../assets/main_menu_bg.mp4';
@@ -1202,12 +1203,7 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
             ...currentPortraits,
             [id]: nextLvl
           },
-          inventoryItems: prev.inventoryItems.map(i => {
-            if (i.type === 'char_xp') {
-              return { ...i, count: i.count + 5 };
-            }
-            return i;
-          }),
+          inventoryItems: creditMaterial(prev.inventoryItems, 'char_xp', 5),
           mora: prev.mora + 2000
         });
         return checkQuestProgress(updated, 'mora_hoard', updated.mora);
@@ -1234,9 +1230,7 @@ export default function App({ initialScreen = 'menu' }: { initialScreen?: Update
   const handleAddItems = (itemType: 'char_xp' | 'ascension', amount: number, animateReward = true) => {
     triggerSaveUpdate(prev => ({
       ...prev,
-      inventoryItems: prev.inventoryItems.map(item =>
-        item.type === itemType ? { ...item, count: item.count + amount } : item
-      )
+      inventoryItems: creditMaterial(prev.inventoryItems, itemType, amount)
     }));
     if (animateReward && amount > 0) {
       enqueueRewardReveal([createRewardRevealEvent('material', amount)]);
