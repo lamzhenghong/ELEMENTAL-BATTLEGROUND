@@ -55,6 +55,7 @@ export default function MobileControls({
   // Helper to trigger actions immediately on pointer down for fast responsive gaming
   const handleAction = (e: React.PointerEvent<HTMLButtonElement>, callback: () => void) => {
     e.stopPropagation();
+    if (e.button !== 0) return;
     e.preventDefault();
     callback();
   };

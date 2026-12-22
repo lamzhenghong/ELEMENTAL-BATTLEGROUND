@@ -5872,7 +5872,7 @@ export default function CombatArena({
 
   // Handlers for mouse aiming and click strikes on the canvas
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (isPaused || isGameOver || countdownValue !== null) return;
+    if (e.button !== 0 || !getActionMember()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
@@ -5898,7 +5898,7 @@ export default function CombatArena({
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (isPaused || isGameOver || countdownValue !== null) return;
+    if (!getActionMember()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();

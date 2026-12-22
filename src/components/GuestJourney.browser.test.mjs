@@ -176,6 +176,42 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
       await context.close();
     }
   });
+  await t.test('canvas strikes accept left click but not right or middle click', async () => {
+    const save = { ...createInitialSaveState(), partyIds: ['marina'], unlockedCharacterIds: ['marina'],
+      lastLoginDateStr: new Date().toDateString(), nextRewardUnlockTime: Date.now() + 86400000 };
+    const context = await browser.newContext({
+      viewport: { width: 1366, height: 768 }, reducedMotion: 'reduce',
+      storageState: { cookies: [], origins: [{ origin, localStorage: [{ name: LOCAL_GAME_SAVE_KEY, value: JSON.stringify(save) }] }] },
+    });
+    try {
+      const page = await context.newPage();
+      await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      await page.goto(origin, { waitUntil: 'domcontentloaded' });
+      await page.getByText(/CONNECTING MATRIX/).waitFor({ state: 'hidden' });
+      await page.getByRole('button', { name: /start game/i }).click();
+      await page.locator('#dash_screen_arena').click();
+      await page.getByRole('button', { name: /start battle/i }).click();
+      const hero = page.getByTestId('desktop-party-strip').getByRole('button').first();
+      await hero.waitFor();
+      await page.waitForFunction(() => !document.querySelector('.battle-console')?.inert);
+      const energy = async () => Number((await hero.getAttribute('aria-label')).match(/Burst (\d+)%/)[1]);
+      const canvas = page.locator('#combat-arena-container canvas.cursor-crosshair');
+      const at = { x: 200, y: 120 };
+      const before = await energy();
+      for (const button of ['right', 'middle']) {
+        await canvas.click({ button, position: at });
+        await page.waitForTimeout(250);
+      }
+      assert.equal(await energy(), before);
+      for (let i = 0; i < 4; i++) {
+        await canvas.click({ button: 'left', position: at });
+        await page.waitForTimeout(250);
+      }
+      assert.ok(await energy() > before, 'left click must still grant attack energy');
+    } finally {
+      await context.close();
+    }
+  });
   for (const mobile of [false, true]) {
     await t.test(mobile ? 'landscape touch' : 'desktop', async () => {
       const viewport = mobile ? { width: 667, height: 375 } : { width: 1366, height: 768 };
