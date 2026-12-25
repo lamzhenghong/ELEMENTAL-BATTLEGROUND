@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
+import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useGameOverlay } from './ui/useGameOverlay';
 import { useTitleDialog } from './ui/useTitleDialog';
@@ -178,6 +179,7 @@ export default function InGameSettingsModal({
                   </div>
                   <input
                     aria-label="Motion Intensity"
+                    aria-valuetext={`${motionIntensity}%`}
                     type="range"
                     min="0"
                     max="100"
@@ -185,7 +187,7 @@ export default function InGameSettingsModal({
                     value={motionIntensity}
                     onChange={(event) => onMotionIntensityChange(Number.parseInt(event.target.value, 10))}
                     className="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer"
-                    style={{ accentColor: activeUiTheme.accent }}
+                    style={{ '--level': `${motionIntensity}%`, '--slider-ink': activeUiTheme.accent } as CSSProperties}
                   />
                   <span className="block text-[9px] text-slate-500">
                     Scales cinematic camera movement without changing screen shake.
@@ -200,12 +202,13 @@ export default function InGameSettingsModal({
                   <input
                     type="range"
                     aria-label="BGM Volume"
+                    aria-valuetext={`${bgmVolume}%`}
                     min="0"
                     max="100"
                     value={bgmVolume}
                     onChange={(event) => onBgmVolumeChange(Number.parseInt(event.target.value, 10))}
                     className="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer"
-                    style={{ accentColor: activeUiTheme.accent }}
+                    style={{ '--level': `${bgmVolume}%`, '--slider-ink': activeUiTheme.accent } as CSSProperties}
                   />
                 </div>
 
@@ -217,12 +220,13 @@ export default function InGameSettingsModal({
                   <input
                     type="range"
                     aria-label="SFX Volume"
+                    aria-valuetext={`${sfxVolume}%`}
                     min="0"
                     max="100"
                     value={sfxVolume}
                     onChange={(event) => onSfxVolumeChange(Number.parseInt(event.target.value, 10))}
                     className="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer"
-                    style={{ accentColor: activeUiTheme.accent }}
+                    style={{ '--level': `${sfxVolume}%`, '--slider-ink': activeUiTheme.accent } as CSSProperties}
                   />
                 </div>
               </div>

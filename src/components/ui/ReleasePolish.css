@@ -210,8 +210,21 @@
 .game-settings { border-radius: 8px; color: #e3edfa; }
 .game-settings :is(button, select) { min-height: 44px; }
 .game-settings input[type="range"] {
-  appearance: auto; height: 32px; margin-block: 0; background: transparent; cursor: pointer;
+  --rail-fill: linear-gradient(to right, var(--slider-ink,#67e8f9) var(--level), #34485f var(--level));
+  appearance: none; display: block; height: 44px; margin-block: 0; background: transparent; cursor: pointer;
+  accent-color: var(--slider-ink,#67e8f9);
 }
+.game-settings input[type="range"]::-webkit-slider-runnable-track { height:6px; border-radius:3px; background:var(--rail-fill); }
+.game-settings input[type="range"]::-moz-range-track { height:6px; border-radius:3px; background:var(--rail-fill); }
+.game-settings input[type="range"]::-webkit-slider-thumb {
+  appearance:none; width:20px; height:20px; margin-top:-7px; border-radius:50%; border:3px solid var(--slider-ink,#67e8f9); background:#081526;
+}
+.game-settings input[type="range"]::-moz-range-thumb {
+  box-sizing:border-box; width:20px; height:20px; border-radius:50%; border:3px solid var(--slider-ink,#67e8f9); background:#081526;
+}
+.game-settings input[type="range"]:active::-webkit-slider-thumb { background:var(--slider-ink,#67e8f9); border-color:#fff; }
+.game-settings input[type="range"]:active::-moz-range-thumb { background:var(--slider-ink,#67e8f9); border-color:#fff; }
+@media (forced-colors:active) { .game-settings input[type="range"] { appearance:auto; } }
 .game-settings small, .game-settings .text-slate-500 { color: #a9bed6; font-size: 11px; letter-spacing: 0; }
 .game-settings button:focus-visible, .game-settings input:focus-visible { outline: 2px solid #ffe198; outline-offset: 1px; }
 .settings-sample {

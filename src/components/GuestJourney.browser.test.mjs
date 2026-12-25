@@ -114,6 +114,11 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
       const settings = page.getByRole('dialog', { name: 'Settings' });
       await settings.waitFor();
       assert.equal(await settings.getByRole('button', { name: 'Preview motion' }).isDisabled(), true);
+      const intensity = settings.getByRole('slider', { name: 'Motion Intensity', exact: true });
+      await intensity.press('Home');
+      await intensity.press('ArrowRight');
+      assert.equal(await intensity.getAttribute('aria-valuetext'), '5%');
+      assert.equal(await intensity.evaluate(el => el.style.getPropertyValue('--level')), '5%');
       for (let i = 0; i < 20; i++) {
         await page.keyboard.press('Tab');
         assert.ok(await settings.evaluate(el => el.contains(document.activeElement)));
@@ -290,6 +295,12 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
         await hit(settingsButton);
         const settings = page.getByRole('dialog', { name: 'Settings' });
         await settings.waitFor();
+        const volume = settings.getByRole('slider', { name: 'SFX Volume', exact: true });
+        await hit(volume);
+        assert.ok((await volume.boundingBox()).height >= 44);
+        assert.ok(Math.abs(Number(await volume.inputValue()) - 50) <= 2);
+        await volume.press('End');
+        assert.equal(await volume.getAttribute('aria-valuetext'), '100%');
         const recordsButton = settings.getByRole('button', { name: 'PLAYER STAT' });
         await hit(recordsButton);
         const records = page.getByRole('dialog', { name: 'Player records' });

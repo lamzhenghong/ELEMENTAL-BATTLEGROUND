@@ -4,6 +4,7 @@ import { UI_THEMES } from '../utils/uiThemes';
 
 import VersionBadge from './ui/VersionBadge';
 import SettingsPreview from './ui/SettingsPreview';
+import type { CSSProperties } from 'react';
 import { useTitleDialog } from './ui/useTitleDialog';
 
 interface MainMenuSettingsModalProps {
@@ -49,6 +50,7 @@ export default function MainMenuSettingsModal({
 }: MainMenuSettingsModalProps) {
   const dialog = useTitleDialog(open, onClose);
   if (!open) return null;
+  const sliderInk = UI_THEMES.find(theme => theme.id === activeThemeId)?.accent;
 
   return (
     <div className="fixed inset-0 z-[10000] flex min-h-[100dvh] items-center justify-center bg-slate-950/90 p-3 backdrop-blur-md" onMouseDown={(event) => {
@@ -70,11 +72,13 @@ export default function MainMenuSettingsModal({
           <div className="space-y-4 rounded-lg border border-white/10 bg-black/25 p-4">
             <label className="block">
               <span className="flex justify-between text-[10px] font-black uppercase tracking-wider text-slate-300"><b>BGM Volume</b><b>{bgmVolume}%</b></span>
-              <input className="mt-3 w-full accent-cyan-400" type="range" min="0" max="100" value={bgmVolume} onChange={(event) => onBgmVolumeChange(Number(event.target.value))} />
+              <input aria-label="BGM Volume" aria-valuetext={`${bgmVolume}%`} className="w-full" type="range" min="0" max="100" value={bgmVolume} onChange={(event) => onBgmVolumeChange(Number(event.target.value))}
+                style={{ '--level': `${bgmVolume}%`, '--slider-ink': sliderInk } as CSSProperties} />
             </label>
             <label className="block">
               <span className="flex justify-between text-[10px] font-black uppercase tracking-wider text-slate-300"><b>SFX Volume</b><b>{sfxVolume}%</b></span>
-              <input className="mt-3 w-full accent-cyan-400" type="range" min="0" max="100" value={sfxVolume} onChange={(event) => onSfxVolumeChange(Number(event.target.value))} />
+              <input aria-label="SFX Volume" aria-valuetext={`${sfxVolume}%`} className="w-full" type="range" min="0" max="100" value={sfxVolume} onChange={(event) => onSfxVolumeChange(Number(event.target.value))}
+                style={{ '--level': `${sfxVolume}%`, '--slider-ink': sliderInk } as CSSProperties} />
             </label>
             <label className="flex min-h-12 items-center justify-between gap-4 border-t border-white/10 pt-4 text-[10px] font-black uppercase tracking-wider text-slate-300">
               Screen Shake
@@ -86,6 +90,8 @@ export default function MainMenuSettingsModal({
               </span>
               <input
                 aria-label="Motion Intensity"
+                aria-valuetext={`${motionIntensity}%`}
+                style={{ '--level': `${motionIntensity}%`, '--slider-ink': sliderInk } as CSSProperties}
                 className="mt-3 w-full accent-cyan-400"
                 type="range"
                 min="0"
