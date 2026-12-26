@@ -301,6 +301,14 @@ test('guest journey: Rogue route, cancelled exit, summon results, focus and pers
         assert.ok(Math.abs(Number(await volume.inputValue()) - 50) <= 2);
         await volume.press('End');
         assert.equal(await volume.getAttribute('aria-valuetext'), '100%');
+        const speeds = settings.getByRole('group', { name: 'Combat speed' });
+        const fast = speeds.getByRole('button', { name: /2x/i });
+        await hit(fast);
+        assert.equal(await fast.getAttribute('aria-pressed'), 'true');
+        const normal = speeds.getByRole('button', { name: /Normal/i });
+        await normal.press('Space');
+        assert.equal(await normal.getAttribute('aria-pressed'), 'true');
+        assert.equal(await fast.getAttribute('aria-pressed'), 'false');
         const recordsButton = settings.getByRole('button', { name: 'PLAYER STAT' });
         await hit(recordsButton);
         const records = page.getByRole('dialog', { name: 'Player records' });

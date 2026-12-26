@@ -226,6 +226,8 @@
 .game-settings input[type="range"]:active::-moz-range-thumb { background:var(--slider-ink,#67e8f9); border-color:#fff; }
 @media (forced-colors:active) { .game-settings input[type="range"] { appearance:auto; } }
 .game-settings small, .game-settings .text-slate-500 { color: #a9bed6; font-size: 11px; letter-spacing: 0; }
+.game-settings select, .game-settings [aria-label="Combat speed"] button { min-height:44px; }
+.game-settings select:focus-visible { outline:2px solid #ffe198; outline-offset:2px; }
 .game-settings button:focus-visible, .game-settings input:focus-visible { outline: 2px solid #ffe198; outline-offset: 1px; }
 .settings-sample {
   isolation: isolate; position: relative; overflow: hidden; min-height: 98px;

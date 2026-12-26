@@ -365,10 +365,12 @@ export default function InGameSettingsModal({
 
                 <div className="space-y-1.5">
                   <span className="text-[11px] text-slate-300 uppercase font-bold block">Combat speed</span>
-                  <div className="flex gap-1.5">
+                  <div role="group" aria-label="Combat speed" className="flex gap-1.5">
                     {[1, 1.5, 2].map((speed) => (
                       <button
                         key={speed}
+                        aria-pressed={combatSpeed === speed}
+                        type="button"
                         onClick={() => onCombatSpeedChange(speed)}
                         className={`flex-1 text-center py-2 text-xs font-black rounded uppercase tracking-wider cursor-pointer transition-all ${
                           combatSpeed === speed
@@ -376,6 +378,7 @@ export default function InGameSettingsModal({
                             : 'bg-black/40 text-slate-400 hover:text-slate-200 border border-white/5'
                         }`}
                       >
+                        <span aria-hidden="true" className={combatSpeed === speed ? '' : 'invisible'}>✓ </span>
                         {speed === 1 ? '1x (Normal)' : speed === 1.5 ? '1.5x' : '2x (Fast)'}
                       </button>
                     ))}
@@ -388,6 +391,7 @@ export default function InGameSettingsModal({
                     <span className="text-[9px] text-slate-500">{t('performance_desc', language)}</span>
                   </div>
                   <select
+                    aria-label={t('fps_limit_label', language)}
                     value={fpsLimit}
                     onChange={(event) => onFpsLimitChange(event.target.value as '60' | 'none')}
                     className="bg-slate-800 text-slate-200 text-[10px] font-black border border-white/10 rounded px-2 py-1.5 cursor-pointer uppercase tracking-wider focus:outline-none focus:border-indigo-500"
@@ -400,6 +404,7 @@ export default function InGameSettingsModal({
                 <div className="flex justify-between items-center border-b border-white/5 pb-3">
                   <span className="text-[11px] text-slate-300 uppercase font-bold">{t('language_label', language)}</span>
                   <select
+                    aria-label={t('language_label', language)}
                     value={language}
                     onChange={(event) => onLanguageChange(event.target.value as LanguageType)}
                     className="bg-slate-800 text-slate-200 text-[10px] font-black border border-white/10 rounded px-2 py-1.5 cursor-pointer uppercase tracking-wider focus:outline-none focus:border-indigo-500"
